@@ -591,3 +591,383 @@ function fixptSheet(key) {
    <label class="k" for="xN" style="margin-top:8px;display:block">Bezeichnung</label><input type="text" id="xN" placeholder="z. B. Camping X, Treffen, Fähre Vaasa–Umeå" value="${esc(f ? f.name : "")}">
    <div class="grid2" style="margin-top:8px"><div><label class="k" for="xD" id="xDl">Datum</label><select id="xD">${opts}</select></div><div><label class="k" for="xT" id="xTl">Uhrzeit</label><input type="time" id="xT" value="${esc(f ? f.time || "" : "")}"></div></div>
    <label class="k" for="xS" style="margin-top:8px;display:block" id="xSl">Ort</label><select id="xS"></select>
+   <div id="xOwn" style="display:none">${addrField("x")}<div class="grid2" style="margin-top:8px"><div><label class="k" for="xLa">Breite</label><input type="text" id="xLa" inputmode="decimal"></div><div><label class="k" for="xLo">Länge</label><input type="text" id="xLo" inputmode="decimal"></div></div></div>
+   <div id="xFerry" style="display:none"><div class="grid2" style="margin-top:8px"><div><label class="k" for="xAP">Ankunftshafen</label><input type="text" id="xAP" value="${esc(f ? f.arrPort || "" : "")}"></div><div><label class="k" for="xAT">Ankunft Uhrzeit</label><input type="time" id="xAT" value="${esc(f ? f.arrTime || "" : "")}"></div></div>
+   <label class="k" for="xR" style="margin-top:8px;display:block">Buchungsnummer</label><input type="text" id="xR" value="${esc(f ? f.ref || "" : "")}"></div>
+   <label class="k" for="xNo" style="margin-top:8px;display:block">Notiz</label><textarea id="xNo" rows="2">${esc(f ? f.note || "" : "")}</textarea>
+   <p class="note" id="xHint"></p>
+   <div class="btns"><button class="btn p w" id="xSave">Speichern</button>${f ? `<button class="btn w" id="xDel">Löschen</button>` : ""}</div></div>`, () => {
+    const kind = () => {
+      const k = $("#xK").value;
+      $("#xFerry").style.display = k === "ferry" ? "block" : "none";
+      $("#xTl").textContent = k === "ferry" ? "Check-in bis" : k === "res" ? "Ankunft spätestens" : "Uhrzeit";
+      $("#xSl").textContent = k === "ferry" ? "Abfahrtshafen" : "Ort";
+      $("#xHint").textContent = k === "privat" ? "Ihr übernachtet an diesem Tag an dieser Adresse, z. B. bei Freunden. Nach der Fähre: unter dem Tag „Einstellungen“ ggf. ein Fahrlimit setzen." : k === "ferry" ? "Ihr müsst an diesem Tag bis zur Uhrzeit am Abfahrtshafen sein; die App plant die Tage davor passend. Fähren, die die Strecke verändern, baue ich im Chat in die Route ein." : k === "res" ? "An diesem Tag übernachtet ihr dort. Mit Uhrzeit begrenzt die App die Fahrzeit bis dahin." : "Ihr müsst an diesem Tag dort sein und übernachtet dort; mit Uhrzeit wird die Fahrzeit begrenzt.";
+    };
+    const fill = () => {
+      const i = +$("#xD").value, P = planDay(i), base = P.spot ? P.spot.al : 0, seen = new Set();
+      const L = PLACED.filter(x => x.t !== "svc" && x.t !== "home" && Math.abs(x.al - base) <= 250).sort((a, b) => Math.abs(a.al - base) - Math.abs(b.al - base)).filter(x => !seen.has(x.id) && seen.add(x.id)).slice(0, 25);
+      $("#xS").innerHTML = L.map(x => `<option value="${esc(x.id)}" ${f && f.spot === x.id ? "selected" : ""}>${esc(x.n)}${Math.abs(x.al - base) > 2 ? ` (${x.al < base ? "−" : "+"}${Math.round(Math.abs(x.al - base))} km)` : ""}</option>`).join("") + `<option value="__own">Eigener Ort (Adresse oder Koordinaten) …</option>`;
+      if ($("#xK").value === "privat" && !f) $("#xS").value = "__own";
+      $("#xOwn").style.display = $("#xS").value === "__own" ? "block" : "none";
+    };
+    bindAddr("x", "xLa", "xLo");
+    kind(); fill(); $("#xK").onchange = () => { kind(); fill(); }; $("#xD").onchange = fill; $("#xS").onchange = () => { $("#xOwn").style.display = $("#xS").value === "__own" ? "block" : "none"; };
+    $("#xSave").onclick = () => {
+      const name = $("#xN").value.trim(), i = +$("#xD").value; let sp = $("#xS").value;
+      if (!name) { toast("Bitte benennen."); return; }
+      if (sp === "__own") { const la = num($("#xLa").value), lo = num($("#xLo").value); if (!isFinite(la) || !isFinite(lo)) { toast("Adresse suchen und Treffer antippen – oder Koordinaten eintragen."); return; } const ad = $("#xAd").value.trim(), pv = $("#xK").value === "privat"; sp = "own" + Date.now(); ST.own.push({ id: sp, n: name, lat: la, lon: lo, addr: ad || undefined, navAddr: !!ad, t: $("#xK").value === "ferry" ? "port" : pv ? "privat" : "frei", win: pv ? "ja" : "unklar", sh: pv ? true : null, el: null, c: "" }); }
+      const d = DAYS[i].d, v = { id: f ? f.id : "fp" + Date.now(), kind: $("#xK").value, name, d, spot: sp, time: $("#xT").value.trim(), note: $("#xNo").value.trim(), arrPort: $("#xAP").value.trim(), arrTime: $("#xAT").value.trim(), ref: $("#xR").value.trim() };
+      if (f && f.d !== d && ST.active[f.d] && ST.active[f.d].id === f.spot) delete ST.active[f.d];
+      ST.fixpts = ST.fixpts.filter(x => x.id !== v.id && x.d !== d).concat(v);
+      ST.active[d] = { id: sp }; if (DAYS[i + 1] && ST.active[DAYS[i + 1].d]) delete ST.active[DAYS[i + 1].d].km;
+      save(); rebuild(); closeSheet(); render(); toast("Fixpunkt gespeichert.");
+    };
+    const dl = $("#xDel"); if (dl) dl.onclick = () => { ST.fixpts = ST.fixpts.filter(x => x.id !== f.id); if (ST.active[f.d] && ST.active[f.d].id === f.spot) delete ST.active[f.d]; save(); rebuild(); closeSheet(); render(); };
+  });
+}
+// Einstellungen für einen Tag: Limit, Arbeit, Abfahrt, Ankunft
+function dayCfgSheet(i) {
+  const D = DAYS[i], c = ST.dayCfg[D.d] || {}, S = ST.settings;
+  const std = D.ferry || D.sea ? S.ferryKm : (c.work != null ? c.work : D.work) > 0 ? S.workKm : S.freeKm;
+  const lim = c.lim != null ? c.lim : std;
+  openSheet(`Einstellungen · ${fmtDate(D.d)}`, `<div class="card">
+   ${D.sea ? `<div class="warn">Ankunft der Fähre ca. ${esc(TRIP.ferry.arrTime)} Uhr. Wollt ihr danach noch ein Stück fahren, hier ein Limit und „spätestens anhalten um“ setzen.</div>` : ""}
+   <label class="li" style="padding:6px 0;border:0"><span class="tx"><span class="tt">Eigenes Fahrlimit</span><span class="st">Sonst gilt der Standard (${std} km).</span></span><span class="sw"><input type="checkbox" id="cOn" ${c.lim != null ? "checked" : ""}><span></span></span></label>
+   <div id="cLimBox"><div style="display:flex;align-items:center;gap:12px"><input type="range" id="cLim" min="0" max="1200" step="10" value="${lim}" style="flex:1" aria-label="Fahrlimit"><b id="cLimV" style="min-width:70px;text-align:right">${lim} km</b></div></div>
+   <div class="grid2" style="margin-top:10px"><div><label class="k" for="cDep">Losfahren ab</label><input type="time" id="cDep" value="${esc(c.dep || (D.sea ? TRIP.ferry.arrTime : ""))}"></div><div><label class="k" for="cArr">Spätestens anhalten um</label><input type="time" id="cArr" value="${esc(c.arr || "")}"></div></div>
+   <label class="k" for="cWork" style="margin-top:8px;display:block">Arbeitsstunden an dem Tag</label><input type="number" id="cWork" min="0" max="12" step="0.5" value="${c.work != null ? c.work : D.work || 0}">
+   <p class="note" id="cInfo"></p>
+   <label class="k" for="cNote" style="margin-top:4px;display:block">Notiz für den Tag</label><textarea id="cNote" rows="2">${esc(c.note || "")}</textarea>
+   <div class="btns"><button class="btn p w" id="cSave">Speichern und neu verteilen</button><button class="btn w" id="cReset">Standard</button></div></div>`, () => {
+    const upd = () => {
+      $("#cLimBox").style.display = $("#cOn").checked ? "block" : "none"; $("#cLimV").textContent = $("#cLim").value + " km";
+      const w = dayWindowKm({ dep: $("#cDep").value, arr: $("#cArr").value }, S);
+      $("#cInfo").textContent = w != null ? `Zeitfenster reicht für ca. ${w} km (bei ${S.speed} km/h, 10 % Pausen). Es gilt der kleinere Wert.` : "Mit beiden Uhrzeiten begrenzt die App zusätzlich die Fahrzeit.";
+    };
+    ["cOn", "cLim", "cDep", "cArr"].forEach(x => $("#" + x).oninput = upd); $("#cOn").onchange = upd; upd();
+    $("#cSave").onclick = () => {
+      const v = {}; if ($("#cOn").checked) v.lim = +$("#cLim").value; if ($("#cDep").value) v.dep = $("#cDep").value; if ($("#cArr").value) v.arr = $("#cArr").value;
+      const wk = num($("#cWork").value); if (isFinite(wk) && wk !== (BASE_DAYS.find(B => B.d === D.d) || {}).work) v.work = wk; const n = $("#cNote").value.trim(); if (n) v.note = n;
+      if (Object.keys(v).length) ST.dayCfg[D.d] = v; else delete ST.dayCfg[D.d];
+      save(); rebuild(); closeSheet(); render(); toast(AUTO_WARN.length ? "Gespeichert – es geht noch nicht ganz auf, siehe Route." : "Gespeichert, Etappen neu verteilt.");
+    };
+    $("#cReset").onclick = () => { delete ST.dayCfg[D.d]; save(); rebuild(); closeSheet(); render(); toast("Standard für diesen Tag."); };
+  });
+}
+// Abstecher-Verzeichnis
+function detourSheet() {
+  const F = [["all", "Alle"], ["way", "Am Weg"], ["small", "bis 80 km Umweg"], ["big", "Großer Umweg"], ["must", "Muss-Stopps"]];
+  const draw = () => {
+    let L = allSights().map(a => Object.assign({ d: sightDay(a) }, a));
+    const f = ST.detF;
+    if (f === "way") L = L.filter(a => a.det <= 10); if (f === "small") L = L.filter(a => a.det > 10 && a.det <= 80); if (f === "big") L = L.filter(a => a.det > 80); if (f === "must") L = L.filter(a => ST.must[a.id]);
+    L.sort((p, q) => p.d.al - q.d.al);
+    let h = `<div class="fchips">${F.map(([k, t]) => `<button data-df="${k}" class="${f === k ? "on" : ""}">${t}</button>`).join("")}</div>`, cur = -1;
+    L.forEach(a => { if (a.d.i !== cur) { if (cur >= 0) h += `</div>`; cur = a.d.i; h += `<div class="phase">Tag ${cur + 1} · ${fmtDate(DAYS[cur].d)} · ${esc(shortName(cur))}</div><div class="list">`; } h += row({ ic: "star", icc: ST.must[a.id] ? "y" : "", t: esc(a.n), s: esc([a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, a.cat].join(" · ")), attr: `data-sight="${a.id}"` }); });
+    if (cur >= 0) h += `</div>`; else h += `<p class="note">Nichts in dieser Auswahl.</p>`;
+    h += `<p class="note">Umweg = zusätzliche km hin und zurück. Als Muss-Stopp eingeplant, rechnet die App Zeit und Umweg beim Umplanen mit ein.</p>`;
+    return h;
+  };
+  openSheet("Abstecher und Erlebnisse", draw(), function bind() { $$("[data-df]").forEach(b => b.onclick = () => { ST.detF = b.dataset.df; save(); $("#shB").innerHTML = draw(); bind(); thumbs($("#shB")); }); });
+}
+// Eigener Muss-Stopp
+function ownSightSheet() {
+  const i0 = curDayIdx();
+  openSheet("Eigener Muss-Stopp", `<div class="card"><label class="k" for="oaN">Name</label><input type="text" id="oaN">
+   <label class="k" for="oaT" style="margin-top:8px;display:block">Beschreibung</label><textarea id="oaT" rows="4" placeholder="Was ist das, warum hin, Öffnungszeiten …"></textarea>
+   <div class="grid2" style="margin-top:8px"><div><label class="k" for="oaH">Zeit vor Ort (h)</label><input type="text" id="oaH" inputmode="decimal" value="1"></div><div><label class="k" for="oaD">Umweg hin+zurück (km)</label><input type="text" id="oaD" inputmode="decimal" value="0"></div></div>
+   <label class="k" for="oaP" style="margin-top:8px;display:block">Wo?</label><select id="oaP"><option value="c">Adresse oder Koordinaten</option>${DAYS.map((D, i) => `<option value="${i}" ${i === i0 ? "selected" : ""}>Am Etappenziel Tag ${i + 1} · ${esc(shortName(i))}</option>`).join("")}</select>
+   <div id="oaC" style="display:none">${addrField("oa")}<div class="grid2" style="margin-top:8px"><div><label class="k" for="oaLa">Breite</label><input type="text" id="oaLa" inputmode="decimal"></div><div><label class="k" for="oaLo">Länge</label><input type="text" id="oaLo" inputmode="decimal"></div></div><div class="btns"><button class="btn w" id="oaG">${icon("gps")} Aktueller Standort</button></div></div>
+   <div class="btns"><button class="btn p w" id="oaS">Speichern und als Muss-Stopp einplanen</button></div></div>`, () => {
+    bindAddr("oa", "oaLa", "oaLo");
+    const sw = () => $("#oaC").style.display = $("#oaP").value === "c" ? "block" : "none"; $("#oaP").onchange = sw; sw();
+    $("#oaG").onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { $("#oaLa").value = p.coords.latitude.toFixed(5); $("#oaLo").value = p.coords.longitude.toFixed(5); }, () => toast("Kein GPS verfügbar."), { enableHighAccuracy: true, timeout: 20000 }) : toast("Kein GPS verfügbar.");
+    $("#oaS").onclick = () => {
+      const n = $("#oaN").value.trim(); if (!n) { toast("Name angeben."); return; }
+      let la, lo; if ($("#oaP").value === "c") { la = num($("#oaLa").value); lo = num($("#oaLo").value); } else { const s = planDay(+$("#oaP").value).spot; la = s.lat; lo = s.lon; }
+      if (!isFinite(la) || !isFinite(lo)) { toast("Ort angeben."); return; }
+      const id = "os" + Date.now();
+      ST.ownSights.push({ id, n, txt: $("#oaT").value.trim(), hrs: Math.max(0, num($("#oaH").value) || 0), det: Math.max(0, num($("#oaD").value) || 0), lat: la, lon: lo });
+      ST.must[id] = true; save(); closeSheet(); render(); toast("Muss-Stopp angelegt.");
+    };
+  });
+}
+
+// ===== Umplanen =====
+let SOS = { variants: null };
+function nearestLabel(al) {
+  let best = null, bd = 1e9;
+  ROUTE.forEach(p => { const name = p[2] ? (SHORT[p[2]] || spotName(p[2])) : p[3]; if (!name || name === "Ostsee") return; projectAll(ROUTE_C, p[0], p[1], 5).forEach(q => { const d = Math.abs(q.al - al); if (d < bd) { bd = d; best = name; } }); });
+  return best ? (bd < 8 ? "bei " + best : "ca. " + Math.round(bd) + " km von " + best) : "";
+}
+function renderSos() {
+  const i = curDayIdx(), pos = ST.pos;
+  const from = pos ? pos.al : (i > 0 ? planDay(i - 1).spot.al : 0);
+  let h = `<div class="sec">Euer Standort</div><div class="list">
+   ${row({ ic: "gps", icc: "n", t: pos ? `km ${Math.round(pos.al)} · ${esc(nearestLabel(pos.al))}` : "Noch kein Standort", s: pos ? `${pos.src === "gps" ? "per GPS" : "manuell"} · ${new Date(pos.ts).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "Ohne Standort rechnet die App ab dem letzten Übernachtungsplatz.", attr: 'id="gps"', r: "GPS", noChev: true })}
+   ${row({ ic: "route", t: "Position ohne GPS einstellen", s: "Schieberegler entlang der Route", attr: 'id="manPos"' })}</div>`;
+  h += `<div class="sec">Übernachten in den nächsten …</div><div class="seg" id="sosKm">${[50, 100, 150].map(k => `<button data-k="${k}" class="${ST.sosKm === k ? "on" : ""}">${k} km</button>`).join("")}</div>
+   <div class="fchips" id="sosF">${[["all", "Alle offenen"], ["win", "Winter bestätigt"], ["sh", "Mit Dusche"], ["svc", "Mit Entsorgung"]].map(([k, t]) => `<button data-f="${k}" class="${ST.sosFilter === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  const seen = new Set();
+  let L = aheadSpots(PLACED, from, ST.sosKm, ST.settings.maxOff).filter(s => !seen.has(s.id) && seen.add(s.id));
+  if (ST.sosFilter === "win") L = L.filter(s => s.win === "ja");
+  if (ST.sosFilter === "sh") L = L.filter(s => s.sh === true);
+  if (ST.sosFilter === "svc") L = L.filter(s => s.svc && (s.svc.g === 1 || s.svc.k === 1));
+  h += `<div class="list">${L.length ? L.map(s => row({ ic: s.t === "home" ? "home" : "bed", t: esc(s.n), s: spotSub(s), r: `<b>${Math.round(s.dist)}</b> km`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}" data-ctx="sos"` })).join("") : `<div class="li"><span class="tx note">Keine bekannten Plätze in diesem Bereich. Bereich vergrößern, unter „Mehr“ die Offline-Daten laden oder einen Platz aus park4night unter „Plätze“ eintragen. In Finnland ist Schlafen im Fahrzeug auf Parkplätzen an Naturzielen meist erlaubt (Schilder beachten).</span></div>`}</div>
+   <p class="note" style="margin:0 4px">Platz antippen → „Heute hier übernachten“. Die App verteilt dann die Tage bis zum Ziel neu und hält alle Fixpunkte und Muss-Stopps ein.</p>`;
+  $("#v-sos").innerHTML = h;
+  $("#gps").onclick = locate;
+  $("#manPos").onclick = manualPos;
+  $$("#sosKm button").forEach(b => b.onclick = () => { ST.sosKm = +b.dataset.k; save(); renderSos(); });
+  $$("#sosF button").forEach(b => b.onclick = () => { ST.sosFilter = b.dataset.f; save(); renderSos(); });
+}
+function manualPos() {
+  const i = curDayIdx(); const v = Math.round(ST.pos ? ST.pos.al : (i > 0 ? planDay(i - 1).spot.al : 0));
+  openSheet("Position einstellen", `<div class="card"><div id="posRl" class="tt" style="font-weight:700;font-size:18px"></div><input type="range" id="posR" min="0" max="${Math.round(ROUTE_C.total)}" step="1" value="${v}" aria-label="Position in km" style="margin:16px 0"><div class="row" style="display:flex;gap:8px"><button class="btn" id="m10">− 10 km</button><button class="btn" id="p10">+ 10 km</button></div><div class="btns"><button class="btn p w" id="posSet">Übernehmen</button></div></div>`, () => {
+    const r = $("#posR"), l = $("#posRl"); const upd = () => l.textContent = `km ${r.value} · ${nearestLabel(+r.value)}`; r.oninput = upd; upd();
+    $("#m10").onclick = () => { r.value = Math.max(0, +r.value - 10); upd(); }; $("#p10").onclick = () => { r.value = +r.value + 10; upd(); };
+    $("#posSet").onclick = () => { ST.pos = { al: +r.value, ts: Date.now(), src: "manuell", off: 0 }; save(); closeSheet(); render(); };
+  });
+}
+function locate() {
+  if (!navigator.geolocation) { toast("GPS geht nur in der installierten App."); return; }
+  toast("Suche Standort …");
+  navigator.geolocation.getCurrentPosition(p => {
+    const i = curDayIdx(), near = ST.pos ? ST.pos.al : (i > 0 ? planDay(i - 1).spot.al : 0);
+    const L = projectAll(ROUTE_C, p.coords.latitude, p.coords.longitude, 60); const pr = L.slice().sort((a, b) => Math.abs(a.al - near) - Math.abs(b.al - near))[0];
+    ST.pos = { al: pr.al, off: pr.off, lat: p.coords.latitude, lon: p.coords.longitude, ts: Date.now(), src: "gps" };
+    save(); render(); toast(pr.off > 40 ? `${Math.round(pr.off)} km neben der Route – Werte ungenau.` : "Standort aktualisiert.");
+  }, () => toast("Kein GPS. In der Vorschau nicht möglich – „Position ohne GPS einstellen“ nutzen."), { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
+}
+function startReplan(s) {
+  const i = curDayIdx();
+  let lastSh = null; for (let k = i - 1; k >= 0; k--) { const p = planDay(k); if (p.spot && p.spot.sh === true) { lastSh = k; break; } }
+  if (s.sh === true) lastSh = i;
+  const anchors = anchorsNow(), must = allSights().filter(a => ST.must[a.id]).map(a => Object.assign({}, a, { alHint: sightDay(a).al })), start = { al: s.al, day: i };
+  SOS = { start: { spot: s, day: i }, anchors, variants: [
+    { name: "Gleichmäßig", r: replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "even", lastSh) },
+    { name: "Bisherige Plätze", r: replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "catch", lastSh) }] };
+  SOS.sel = SOS.variants[0].r.ok || !SOS.variants[1].r.ok ? 0 : 1;
+  replanSheet();
+}
+function replanSheet() {
+  const V = SOS.variants, v = V[SOS.sel], s0 = SOS.start.spot;
+  const fx = fixList().filter(f => f.i > SOS.start.day).map(f => SHORT[f.id] || nm(f.id));
+  let h = `<p class="note" style="margin:0 4px 10px">Heute (${fmtDate(DAYS[SOS.start.day].d)}) bei <b>${esc(s0.n)}</b>. Fest bleiben: ${esc(fx.join(", ") || "–")}.</p>
+  <div class="seg" id="varSeg">${V.map((x, k) => `<button data-var="${k}" class="${k === SOS.sel ? "on" : ""}">${x.name}${x.r.ok ? "" : " (!)"}</button>`).join("")}</div>
+  <p class="note" style="margin:6px 4px 0">${SOS.sel === 0 ? "Verteilt die Fahrstrecke gleichmäßig auf die Tage bis zum nächsten Fixpunkt." : "Holt den Rückstand so schnell wie möglich auf und nimmt dann wieder die bisherigen Plätze."}</p>`;
+  h += v.r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join("");
+  if (!v.r.ok) h += `<p class="note">Lösungen: Tageslimit unter „Route → Start, Ziel und Limits“ erhöhen, Muss-Stopps abwählen oder einen Fixpunkt lösen.</p>`;
+  h += `<div class="list" style="margin-top:12px">${v.r.days.map(d => { const s = d.spot; return row({ ic: DAYS[d.i].ferry || DAYS[d.i].sea ? "ferry" : "bed", icc: s.id === d.orig ? "" : "y", t: `${esc(fmtDate(d.d))} · ${esc(s.n)}`, s: [s.id === d.orig ? "wie bisher" : "neu", winName[s.win], s.sh === true ? "Dusche" : d.noShower ? "wieder keine Dusche" : "", d.sights.length ? "unterwegs: " + d.sights.join(", ") : ""].filter(Boolean).map(esc).join(" · "), r: `${km(d.km)}<br>${hrs(d.hrs)}`, noChev: true }); }).join("")}</div>
+  <div class="btns"><button class="btn p w" id="accept">Diese Etappen übernehmen</button></div>`;
+  openSheet("Neu verteilt bis zum Ziel", h, () => {
+    $$("[data-var]").forEach(b => b.onclick = () => { SOS.sel = +b.dataset.var; replanSheet(); });
+    $("#accept").onclick = () => {
+      const i = SOS.start.day, prevAl = i > 0 ? planDay(i - 1).spot.al : 0;
+      const keep = x => (x.gen || x.own || String(x.id).startsWith("osm")) ? strip(x) : undefined;
+      ST.active[DAYS[i].d] = { id: s0.id, km: Math.max(0, s0.al - prevAl) + (s0.off || 0), spot: keep(s0) };
+      v.r.days.forEach(d => { if (d.spot.id === "stay") return; ST.active[DAYS[d.i].d] = { id: d.spot.id, km: d.km, spot: keep(d.spot) }; });
+      ST.pos = { al: s0.al, off: 0, ts: Date.now(), src: "manuell" };
+      save(); rebuild(); closeSheet(); render("route"); toast("Neue Etappen übernommen.");
+    };
+  });
+}
+
+// ===== Plätze =====
+let spotQ = "", spotF = "all";
+function renderSpots() {
+  const h = `<div class="search">${icon("search")}<input type="text" id="spQ" placeholder="Ort oder Name suchen" value="${esc(spotQ)}" aria-label="Plätze suchen"></div>
+  <div class="fchips">${[["all", "Alle"], ["win", "Winter offen"], ["svc", "Entsorgung"], ["web", "Mit Website"], ["unk", "Unbestätigt"], ["own", "Eigene"], ["osm", "OSM"]].map(([k, t]) => `<button data-sf="${k}" class="${spotF === k ? "on" : ""}">${t}</button>`).join("")}</div>
+  <div class="list">${row({ ic: "plus", icc: "y", t: "Eigenen Platz eintragen", s: "z. B. aus park4night", attr: 'id="addOwn"' })}</div><div class="list" id="spList"></div>`;
+  $("#v-spots").innerHTML = h;
+  $("#spQ").oninput = e => { spotQ = e.target.value; spotList(); };
+  $$("[data-sf]").forEach(b => b.onclick = () => { spotF = b.dataset.sf; renderSpots(); });
+  $("#addOwn").onclick = ownForm;
+  spotList();
+}
+function spotList() {
+  const q = spotQ.toLowerCase(), seen = new Set();
+  let L = PLACED.filter(s => s.t !== "port" && s.t !== "home").sort((a, b) => a.al - b.al).filter(s => !seen.has(s.id) && seen.add(s.id));
+  if (spotF === "win") L = L.filter(s => s.win === "ja" && s.t !== "svc");
+  if (spotF === "svc") L = L.filter(s => s.svc && (s.svc.g === 1 || s.svc.k === 1 || s.svc.w === 1));
+  if (spotF === "web") L = L.filter(s => s.web);
+  if (spotF === "unk") L = L.filter(s => s.win === "unklar" || s.win === "teil");
+  if (spotF === "own") L = L.filter(s => s.own);
+  if (spotF === "osm") L = L.filter(s => s.src && s.src[0] === "osm");
+  if (q) L = L.filter(s => (s.n + " " + (s.addr || "") + " " + (s.note || "")).toLowerCase().includes(q));
+  $("#spList").innerHTML = L.slice(0, 150).map(s => row({ ic: s.t === "svc" ? "drop" : "bed", t: esc(s.n), s: spotSub(s), r: `km ${Math.round(s.al)}`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}"` })).join("") || `<div class="li note">Nichts gefunden.</div>`;
+  thumbs($("#spList"));
+}
+function ownForm() {
+  openSheet("Eigener Platz", `<div class="card"><label class="k" for="oN">Name</label><input type="text" id="oN"><label class="k" for="oNote">Notiz</label><input type="text" id="oNote">
+   ${addrField("o")}
+   <div class="grid2" style="margin-top:8px"><div><label class="k" for="oLat">Breite</label><input type="text" id="oLat" inputmode="decimal" placeholder="64.2270"></div><div><label class="k" for="oLon">Länge</label><input type="text" id="oLon" inputmode="decimal" placeholder="27.7300"></div></div>
+   <div class="btns"><button class="btn w" id="oGps">${icon("gps")} Aktueller Standort</button></div>
+   <label class="k" for="oWeb" style="margin-top:8px;display:block">Website (optional)</label><input type="url" id="oWeb" placeholder="https://">
+   <div class="grid2" style="margin-top:8px"><div><label class="k" for="oT">Art</label><select id="oT"><option value="privat">Private Adresse</option><option value="stell" selected>Stellplatz</option><option value="camp">Campingplatz</option><option value="frei">Parkplatz</option></select></div><div><label class="k" for="oW">Winter</label><select id="oW"><option value="ja">offen</option><option value="unklar">unklar</option></select></div></div>
+   <label class="li" style="padding:12px 0;border:0"><span class="tx tt">Dusche vorhanden</span><span class="sw"><input type="checkbox" id="oSh"><span></span></span></label>
+   <div class="btns"><button class="btn p w" id="oSave">Speichern</button></div></div>`, () => {
+    $("#oGps").onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { $("#oLat").value = p.coords.latitude.toFixed(5); $("#oLon").value = p.coords.longitude.toFixed(5); }, () => toast("Kein GPS verfügbar."), { enableHighAccuracy: true, timeout: 20000 }) : toast("Kein GPS verfügbar.");
+    bindAddr("o", "oLat", "oLon");
+    $("#oLat").onchange = e => { const m = e.target.value.split(/[,;]\s*|\s+/).map(num).filter(isFinite); if (m.length === 2) { $("#oLat").value = m[0]; $("#oLon").value = m[1]; } };
+    $("#oSave").onclick = () => {
+      const n = $("#oN").value.trim(), la = num($("#oLat").value), lo = num($("#oLon").value), web = $("#oWeb").value.trim();
+      if (!n || !isFinite(la) || !isFinite(lo)) { toast("Name angeben und Adresse suchen (Treffer antippen) oder Koordinaten eintragen."); return; }
+      const ad = $("#oAd").value.trim();
+      ST.own.push({ id: "own" + Date.now(), n, note: $("#oNote").value.trim(), lat: la, lon: lo, addr: ad || undefined, navAddr: !!ad, t: $("#oT").value, win: $("#oW").value, sh: $("#oSh").checked, el: null, c: "", web: /^https?:\/\//.test(web) ? web : undefined });
+      save(); rebuild(); closeSheet(); renderSpots(); toast("Platz gespeichert.");
+    };
+  });
+}
+
+// ===== Mehr =====
+function renderMore() {
+  const S = ST.settings, geoN = Object.keys(ST.geo).length, legs = ROUTE_C.legs.filter(l => !l.sea).length;
+  const PS = packStats();
+  $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
+  <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
+  <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
+  <div class="sec">Daten</div><div class="list">${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
+  $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
+  $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
+  $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
+  $("#mSvc").onclick = () => openSheet("Ver- und Entsorgung im Winter", `<div class="card">${SVC_RULES.map((r, k) => `<h4 style="margin:${k ? 16 : 0}px 0 4px">${esc(r.h)}</h4>${clampP(r.t, 220)}`).join("")}${srcLinks(SVC_SRC)}</div>`);
+  $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen liegen nur auf diesem Handy.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
+    $("#cp").onclick = async () => { const t = JSON.stringify({ fixed: ST.fixed, must: ST.must, active: ST.active, own: ST.own, settings: ST.settings, trip: ST.trip, ferry: ST.ferry, fixpts: ST.fixpts, ownSights: ST.ownSights, sightNote: ST.sightNote, dayCfg: ST.dayCfg, pack: ST.pack }); $("#ioBox").value = t; try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch (e) { $("#ioBox").select(); toast("Text markiert – bitte kopieren."); } };
+    $("#ip").onclick = () => { try { Object.assign(ST, JSON.parse($("#ioBox").value)); save(); load(); rebuild(); closeSheet(); render(); toast("Eingespielt."); } catch (e) { toast("Erst Sicherung ins Feld einfügen."); } };
+    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
+  });
+}
+async function download() {
+  const log = $("#dlLog"), btn = $("#dl"); btn.disabled = true;
+  const say = t => { log.innerHTML += esc(t) + "<br>"; };
+  for (const L of ROUTE_C.legs) {
+    if (L.sea || ST.geo[L.to]) continue;
+    try {
+      const coords = L.pts.map(p => p[1].toFixed(5) + "," + p[0].toFixed(5)).join(";");
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json(); const c = j.routes[0].geometry.coordinates;
+      const pts = []; let last = null;
+      c.forEach(([lo, la]) => { if (!last || hav(last, [la, lo]) > 0.4) { pts.push([+la.toFixed(5), +lo.toFixed(5)]); last = [la, lo]; } });
+      const e = c[c.length - 1]; pts.push([+e[1].toFixed(5), +e[0].toFixed(5)]);
+      ST.geo[L.to] = pts; save(); say(`Straße bis ${SHORT[L.to] || nm(L.to)}: ${Math.round(j.routes[0].distance / 1000)} km`);
+    } catch (e) { say(`Straße bis ${SHORT[L.to] || nm(L.to)}: fehlgeschlagen (${e.message})`); }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  rebuild();
+  const found = new Map(ST.osm.map(o => [o.id, o])); const P = ROUTE_C.pts;
+  for (const L of ROUTE_C.legs) {
+    if (L.sea) continue;
+    const a0 = L.from === "muc" ? 0 : ROUTE_C.stopAlong[L.from], a1 = ROUTE_C.stopAlong[L.to];
+    const samp = []; let next = a0;
+    P.forEach(p => { if (p.al >= a0 && p.al <= a1 && p.al >= next) { samp.push(p.la.toFixed(4) + "," + p.lo.toFixed(4)); next = p.al + 12; } });
+    if (samp.length < 2) continue;
+    const ar = `(around:15000,${samp.join(",")})`;
+    const q = `[out:json][timeout:120];(nwr["tourism"~"^(camp_site|caravan_site)$"]${ar};nwr["amenity"~"^(sanitary_dump_station|water_point)$"]${ar};);out center tags;`;
+    let j = null;
+    for (const ep of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+      try { const r = await fetch(ep, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }); if (!r.ok) throw new Error("HTTP " + r.status); j = await r.json(); break; } catch (e) { say(`OSM ${SHORT[L.to] || nm(L.to)}: ${e.message}`); }
+    }
+    if (!j) continue;
+    let n = 0;
+    j.elements.forEach(el => {
+      const la = el.lat != null ? el.lat : el.center && el.center.lat, lo = el.lon != null ? el.lon : el.center && el.center.lon; if (la == null) return;
+      const t = el.tags || {}, id = "osm" + el.type[0] + el.id; if (found.has(id)) return;
+      const isSvc = !!t.amenity;
+      const svc = isSvc ? { w: t.amenity === "water_point" || t.drinking_water === "yes" || t.water_point === "yes" ? 1 : null, g: t["sanitary_dump_station:grey_water"] === "yes" ? 1 : null, k: t.amenity === "sanitary_dump_station" ? 1 : null, n: "Aus OpenStreetMap – im Winter oft abgestellt." } : (t.sanitary_dump_station === "yes" || t.drinking_water === "yes" ? { w: t.drinking_water === "yes" ? 1 : null, g: null, k: t.sanitary_dump_station === "yes" ? 1 : null } : null);
+      const notes = [t.opening_hours && "Öffnungszeiten: " + t.opening_hours, t.fee && "Gebühr: " + t.fee, t.phone && "Tel: " + t.phone, t.capacity && "Plätze: " + t.capacity, t.description].filter(Boolean).join(" · ");
+      found.set(id, { id, svc, web: t.website || t["contact:website"] || undefined, n: t.name || (isSvc ? (t.amenity === "water_point" ? "Wasserstelle" : "Entsorgungsstation") : t.tourism === "camp_site" ? "Campingplatz (ohne Namen)" : "Wohnmobilplatz (ohne Namen)"), t: isSvc ? "svc" : t.tourism === "camp_site" ? "camp" : "stell", lat: +la.toFixed(5), lon: +lo.toFixed(5), win: isSvc ? "unklar" : winterFromOsm(t), sh: t.shower === "yes" ? true : t.shower === "no" ? false : null, el: t.power_supply === "yes" ? true : null, note: notes, src: ["osm", t.website || t["contact:website"] || ""].filter(Boolean) });
+      n++;
+    });
+    say(`OSM bis ${SHORT[L.to] || nm(L.to)}: ${n} neue Einträge`); ST.osm = [...found.values()]; save();
+    await new Promise(r => setTimeout(r, 1200));
+  }
+  rebuild();
+  const places = [...SPOTS.filter(s => s.t !== "svc" && s.t !== "home" && s.t !== "port"), ...SIGHTS]; let pc = 0, tc = 0;
+  say(`Fotos für ${places.length} Orte …`);
+  for (const p of places) { const L = await loadPhotos(p); if (L && L.length) { pc++; for (const x of L.slice(0, 3)) { try { await fetch(x.th, { mode: "no-cors" }); tc++; } catch (e) { } } } }
+  say(`Fotos: ${pc} Orte, ${tc} Bilder gespeichert.`); say("Fertig – alles offline gespeichert.");
+  btn.disabled = false; renderHead();
+}
+function winterFromOsm(t) {
+  const oh = (t.opening_hours || "").trim();
+  if (!oh) return t.seasonal === "no" ? "ja" : "unklar";
+  if (/24\/7/.test(oh) && !/[A-Z][a-z]{2}\s*-\s*[A-Z][a-z]{2}/.test(oh)) return "ja";
+  const M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]; const cov = new Set(); let any = false;
+  oh.replace(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s*\d{1,2})?\s*(?:-\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))?/g, (m, a, b) => { any = true; let x = M.indexOf(a), y = b ? M.indexOf(b) : x; for (let k = 0; k < 12; k++) { cov.add(x); if (x === y) break; x = (x + 1) % 12; } });
+  if (!any) return "unklar";
+  return cov.has(11) && cov.has(0) ? "ja" : "nein";
+}
+
+
+// ===== Packliste =====
+const PACK_CATS = ["Vor der Abfahrt erledigen", "Fahrzeug und Winter", "Wandern und Hütte", "Hund", "Kleidung", "Küche und Vorräte", "Technik und Apps", "Dokumente", "Sonstiges"];
+
+let packF = "all";
+function packInit() { if (!Array.isArray(ST.pack)) { ST.pack = PACK_SEED.map(([c, t], k) => ({ id: "p" + k, t, c, done: false, buy: false })); save(); } }
+function packStats() { packInit(); const n = ST.pack.length, d = ST.pack.filter(x => x.done).length, b = ST.pack.filter(x => x.buy && !x.done).length; return { n, d, b }; }
+function renderPack() {
+  packInit();
+  const S = packStats(), cats = [...new Set([...PACK_CATS, ...ST.pack.map(x => x.c)])];
+  let L = ST.pack; if (packF === "open") L = L.filter(x => !x.done); if (packF === "buy") L = L.filter(x => x.buy && !x.done); if (packF === "done") L = L.filter(x => x.done);
+  let h = `<button class="btn" id="pkBack" style="margin:4px 0 8px">‹ Mehr</button>
+  <div class="card hero"><div class="k">Packliste und To-dos</div><h2>${S.d} von ${S.n} erledigt</h2><div class="bar"><i style="width:${S.n ? Math.round(S.d / S.n * 100) : 0}%"></i></div>${S.b ? `<p class="note" style="margin:8px 0 0">${S.b} ${S.b === 1 ? "Sache" : "Sachen"} noch besorgen.</p>` : ""}</div>
+  <div class="card"><div style="display:flex;gap:8px"><input type="text" id="pkT" placeholder="Was muss mit oder erledigt werden?" style="flex:1" aria-label="Neuer Eintrag"><button class="btn p" id="pkAdd" aria-label="Hinzufügen">${icon("plus")}</button></div>
+   <div class="grid2" style="margin-top:8px"><select id="pkC" aria-label="Kategorie">${cats.map(c => `<option ${c === (ST.packCat || "Sonstiges") ? "selected" : ""}>${esc(c)}</option>`).join("")}<option value="__new">Neue Kategorie …</option></select><label class="li" style="padding:0;border:0"><span class="tx tt" style="font-size:14px">noch besorgen</span><span class="sw"><input type="checkbox" id="pkB"><span></span></span></label></div></div>
+  <div class="fchips">${[["all", "Alle"], ["open", "Offen"], ["buy", "Besorgen"], ["done", "Erledigt"]].map(([k, t]) => `<button data-pf="${k}" class="${packF === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  cats.forEach(c => {
+    const I = L.filter(x => x.c === c); if (!I.length) return;
+    h += `<div class="phase">${esc(c)} · ${ST.pack.filter(x => x.c === c && x.done).length}/${ST.pack.filter(x => x.c === c).length}</div><div class="list">${I.map(x => `<div class="li pk${x.done ? " done" : ""}"><label class="pkc" style="flex:0 0 auto"><input type="checkbox" data-pd="${x.id}" ${x.done ? "checked" : ""} aria-label="erledigt: ${esc(x.t)}"></label><input type="text" class="pkt" data-pe="${x.id}" value="${esc(x.t)}" aria-label="Eintrag bearbeiten"><button class="pkb${x.buy ? " on" : ""}" data-pb="${x.id}" aria-label="noch besorgen" title="noch besorgen">🛒</button><button class="pkb" data-px="${x.id}" aria-label="löschen" title="löschen">✕</button></div>`).join("")}</div>`;
+  });
+  if (!L.length) h += `<p class="note">Nichts in dieser Ansicht.</p>`;
+  h += `<div class="btns"><button class="btn w" id="pkShare">${icon("web")} Liste teilen</button><button class="btn w" id="pkImp">Liste einfügen</button></div>
+  <p class="note">Die Liste liegt auf diesem Handy. Zum Abgleichen mit dem zweiten Handy: „Liste teilen“ und dort „Liste einfügen“.</p>
+  <button class="btn" id="pkReset" style="width:100%">Alle Haken entfernen</button>`;
+  $("#v-pack").innerHTML = h;
+  const add = () => { const t = $("#pkT").value.trim(); if (!t) return; let c = $("#pkC").value; if (c === "__new") { c = (prompt("Name der Kategorie") || "").trim() || "Sonstiges"; } ST.packCat = c; ST.pack.push({ id: "p" + Date.now(), t, c, done: false, buy: $("#pkB").checked }); save(); renderPack(); $("#pkT").focus(); };
+  $("#pkAdd").onclick = add; $("#pkT").onkeydown = e => { if (e.key === "Enter") add(); };
+  $("#pkC").onchange = e => { if (e.target.value !== "__new") { ST.packCat = e.target.value; save(); } };
+  $("#pkBack").onclick = () => render("more");
+  $$("[data-pf]").forEach(b => b.onclick = () => { packF = b.dataset.pf; renderPack(); });
+  $$("[data-pd]").forEach(c => c.onchange = () => { const x = ST.pack.find(y => y.id === c.dataset.pd); x.done = c.checked; if (c.checked) x.buy = false; save(); renderPack(); });
+  $$("[data-pe]").forEach(inp => { inp.onchange = () => { const x = ST.pack.find(y => y.id === inp.dataset.pe), v = inp.value.trim(); if (!x) return; if (v) { x.t = v; save(); toast("Geändert."); } else inp.value = x.t; }; inp.onkeydown = e => { if (e.key === "Enter") inp.blur(); }; });
+  $$("[data-pb]").forEach(b => b.onclick = () => { const x = ST.pack.find(y => y.id === b.dataset.pb); x.buy = !x.buy; save(); renderPack(); });
+  $$("[data-px]").forEach(b => b.onclick = () => { const x = ST.pack.find(y => y.id === b.dataset.px); if (b.dataset.sure) { ST.pack = ST.pack.filter(y => y !== x); save(); renderPack(); } else { b.dataset.sure = 1; b.textContent = "löschen?"; b.classList.add("on"); } });
+  $("#pkShare").onclick = async () => {
+    const txt = cats.filter(c => ST.pack.some(x => x.c === c)).map(c => `## ${c}\n` + ST.pack.filter(x => x.c === c).map(x => `${x.done ? "[x]" : x.buy ? "[$]" : "[ ]"} ${x.t}`).join("\n")).join("\n\n");
+    try { if (navigator.share) { await navigator.share({ title: "Packliste und To-dos", text: txt }); return; } await navigator.clipboard.writeText(txt); toast("Liste kopiert."); } catch (e) { openSheet("Packliste und To-dos als Text", `<textarea rows="14">${esc(txt)}</textarea>`); }
+  };
+  $("#pkImp").onclick = () => openSheet("Liste einfügen", `<div class="card"><p class="note" style="margin-top:0">Text aus „Liste teilen“ vom anderen Handy einfügen. Neue Einträge kommen dazu, Haken werden übernommen.</p><textarea id="pkIn" rows="10"></textarea><div class="btns"><button class="btn p w" id="pkGo">Übernehmen</button></div></div>`, () => {
+    $("#pkGo").onclick = () => {
+      let c = "Sonstiges", n = 0;
+      $("#pkIn").value.split(/\r?\n/).forEach(l => {
+        l = l.trim(); if (!l) return; const m = /^##\s*(.+)$/.exec(l); if (m) { c = m[1].trim(); return; }
+        const k = /^\[(x|\$| )\]\s*(.+)$/i.exec(l); const t = (k ? k[2] : l.replace(/^[-*•]\s*/, "")).trim(); if (!t) return;
+        let x = ST.pack.find(y => y.t.toLowerCase() === t.toLowerCase()); if (!x) { x = { id: "p" + Date.now() + n, t, c, done: false, buy: false }; ST.pack.push(x); n++; }
+        if (k) { if (k[1].toLowerCase() === "x") x.done = true; if (k[1] === "$" && !x.done) x.buy = true; }
+      });
+      save(); closeSheet(); renderPack(); toast(`${n} neue Einträge übernommen.`);
+    };
+  });
+  $("#pkReset").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { ST.pack.forEach(x => x.done = false); save(); renderPack(); } else { b.dataset.sure = 1; b.textContent = "Wirklich alle Haken entfernen?"; } };
+}
+
+// ===== Render =====
+function render(v) {
+  if (v) { ST.view = v; save(); window.scrollTo(0, 0); }
+  v = ST.view || "today"; if (!["today", "route", "sos", "spots", "more", "pack"].includes(v)) v = "today";
+  renderHead();
+  $$("main .view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+  const tv = v === "pack" ? "more" : v;
+  $$("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.v === tv); b.setAttribute("aria-current", b.dataset.v === tv ? "page" : "false"); });
+  ({ today: renderToday, route: renderRoute, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack })[v]();
+  thumbs($("#v-" + v));
+}
+addEventListener("online", renderHead); addEventListener("offline", renderHead);
+render();
+window.scrollTo(0, 0);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
+}

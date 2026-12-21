@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Edits were lost when the app was open in two windows, or when a form was closed with X instead of saved
+- A typed start or destination address now also updates the coordinates
+
 ### Removed
 
 - Animated van in the stage bar

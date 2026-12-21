@@ -550,9 +550,9 @@ if (!DEMO) {
 // ===== Zustand =====
 const KEY = DEMO ? "etappe_demo_v1" : "rt_fin_v1";
 const DEF = { v: 4, dayCfg: {}, photos: {}, settings: { freeKm: 650, workKm: 400, ferryKm: 60, speed: 75, maxOff: 20 }, fixed: ["gal", "rii"], must: { a_rii: true }, active: {}, pos: null, own: [], osm: [], geo: {}, view: "today", dayOv: null, sosKm: 100, sosFilter: "all", trip: {}, ferry: {}, fixpts: [], ownSights: [], sightNote: {}, detF: "all" };
-let ST;
+let ST, LAST = null; // LAST = zuletzt von diesem Fenster gelesener oder geschriebener Stand
 function load() {
-  try { ST = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { ST = structuredClone(DEF); }
+  try { LAST = localStorage.getItem(KEY); ST = Object.assign(structuredClone(DEF), JSON.parse(LAST || "{}")); } catch (e) { ST = structuredClone(DEF); }
   ST.settings = Object.assign({}, DEF.settings, ST.settings);
   if (!ST.v || ST.v < 2) { if (!ST.fixed.includes("gal")) ST.fixed.push("gal"); ST.v = 2; }
   if (ST.v < 3) { ST.v = 3; if (ST.view === "plan") ST.view = "route"; }
@@ -564,7 +564,7 @@ function load() {
   ["trip", "ferry", "sightNote", "dayCfg", "photos", "active"].forEach(k => { if (!ST[k] || typeof ST[k] !== "object") ST[k] = {}; });
   ["fixpts", "ownSights", "own", "osm"].forEach(k => { if (!Array.isArray(ST[k])) ST[k] = []; });
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } srvTouch(); }
+function save() { try { const t = JSON.stringify(ST); localStorage.setItem(KEY, t); LAST = t; } catch (e) { } srvTouch(); }
 load();
 
 // ===== Reise (Start, Ziel, Fähre) anwenden =====
@@ -799,10 +799,20 @@ function spotById(id, minAl) { return (minAl != null ? pickPlaced(PLACED, id, mi
 // ===== Bottom Sheet =====
 function openSheet(title, html, after) {
   $("#shT").textContent = title; $("#shB").innerHTML = html; $("#sheet").scrollTop = 0;
-  $("#sheet").classList.add("on"); $("#scrim").classList.add("on"); if (after) after(); thumbs($("#shB"));
+  $("#sheet").classList.add("on"); $("#scrim").classList.add("on"); if (after) after(); shWas = shVals(); shAsked = false; thumbs($("#shB"));
 }
 function closeSheet() { $("#sheet").classList.remove("on"); $("#scrim").classList.remove("on"); }
-$("#shX").onclick = closeSheet; $("#scrim").onclick = closeSheet;
+// Mit X oder Tipp daneben geschlossen: geänderte Eingaben werden gespeichert statt verworfen.
+// Sind sie so nicht gültig, bleibt das Blatt mit Hinweis offen; ein zweites X verwirft.
+let shWas = "", shAsked = false;
+const shVals = () => [...$("#shB").querySelectorAll("input,textarea,select")].map(x => x.type === "checkbox" ? x.checked : x.value).join("\u0001");
+function dismissSheet() {
+  const b = $("#tSave") || $("#fSave") || $("#cSave");
+  if (!b || shAsked || shVals() === shWas) { closeSheet(); return; }
+  if (b.disabled) return;
+  shAsked = true; b.click();
+}
+$("#shX").onclick = dismissSheet; $("#scrim").onclick = dismissSheet;
 addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
 document.addEventListener("click", e => {
@@ -1087,7 +1097,15 @@ function tripSheet() {
     $$("[data-gps]").forEach(b => b.onclick = () => { const p = b.dataset.gps; navigator.geolocation ? navigator.geolocation.getCurrentPosition(g => { $("#" + p + "La").value = g.coords.latitude.toFixed(5); $("#" + p + "Lo").value = g.coords.longitude.toFixed(5); }, () => toast("Kein GPS verfügbar."), { enableHighAccuracy: true, timeout: 20000 }) : toast("Kein GPS verfügbar."); });
     bindAddr("ts", "tsLa", "tsLo"); bindAddr("te", "teLa", "teLo");
     ["ts", "te"].forEach(p => $("#" + p + "La").onchange = e => { const m = e.target.value.split(/[,;]\s*|\s+/).map(num).filter(isFinite); if (m.length === 2) { $("#" + p + "La").value = m[0]; $("#" + p + "Lo").value = m[1]; } });
-    $("#tSave").onclick = () => {
+    $("#tSave").onclick = async () => {
+      // Adresse geändert, aber keinen Treffer angetippt: Koordinaten selbst nachschlagen
+      const b = $("#tSave"), o = T(); let miss = false;
+      for (const [p, ad, la, lo] of [["ts", o.startAddr, o.startLat, o.startLon], ["te", o.endAddr, o.endLat, o.endLon]]) {
+        const q = $("#" + p + "Ad").value.trim(); if (!q || q === (ad || "") || num($("#" + p + "La").value) !== +la || num($("#" + p + "Lo").value) !== +lo) continue;
+        b.disabled = true; b.textContent = "Suche Adresse …"; const R = navigator.onLine ? await geocode(q) : null; if (!$("#tSave")) return;
+        if (Array.isArray(R)) { $("#" + p + "La").value = R[0].lat.toFixed(5); $("#" + p + "Lo").value = R[0].lon.toFixed(5); } else miss = true;
+      }
+      b.disabled = false; b.textContent = "Speichern";
       const v = { startName: $("#tsN").value.trim() || "Start", startLat: num($("#tsLa").value), startLon: num($("#tsLo").value), startDate: $("#tsD").value, startTime: $("#tsT").value, endName: $("#teN").value.trim() || "Ziel", endLat: num($("#teLa").value), endLon: num($("#teLo").value), endDate: $("#teD").value, endTime: $("#teT").value, endFixed: $("#teF").checked, startAddr: $("#tsAd").value.trim(), endAddr: $("#teAd").value.trim() };
       if (![v.startLat, v.startLon, v.endLat, v.endLon].every(isFinite)) { toast("Koordinaten prüfen."); return; }
       if (!v.startDate || !v.endDate || v.endDate < v.startDate) { toast("Daten prüfen: Ankunft muss nach dem Start liegen."); return; }
@@ -1097,7 +1115,7 @@ function tripSheet() {
       if (old.endLat !== v.endLat || old.endLon !== v.endLon) delete ST.geo["home"];
       ST.trip = v;
       ST.settings = { freeKm: +$("#sF").value || 650, workKm: +$("#sW").value || 400, ferryKm: S.ferryKm, speed: +$("#sS").value || 75, maxOff: +$("#sO").value || 20 };
-      save(); rebuild(); closeSheet(); render("route"); toast(AUTO_WARN.length ? "Gespeichert – bitte Hinweise unter Route prüfen." : "Reise gespeichert.");
+      save(); rebuild(); closeSheet(); render("route"); toast(miss ? "Gespeichert, aber die Adresse wurde nicht gefunden. Die Karte nutzt noch den alten Ort." : AUTO_WARN.length ? "Gespeichert – bitte Hinweise unter Route prüfen." : "Reise gespeichert.");
     };
   });
 }
@@ -1523,6 +1541,7 @@ async function srvRpc(fn, body) {
 }
 const srvEditing = () => $("#sheet").classList.contains("on") || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
 async function srvSync(manual, force) {
+  adopt();
   if (!srvOn() || srvBusy) return;
   if (!navigator.onLine) { if (manual) toast("Offline – wird abgeglichen, sobald wieder Netz da ist."); if (force) SRV.err = "Keine Verbindung zum Server"; return; }
   const wait = () => !manual && !force && srvEditing(); // nicht mitten in einer Eingabe umbauen
@@ -1657,6 +1676,19 @@ function importSpots(list) {
     setTimeout(() => toast(`${r.added} Plätze übernommen${r.updated ? `, ${r.updated} aktualisiert` : ""} – zu finden unter „Plätze“.`), 300);
   } catch (e) { setTimeout(() => toast("Der Import-Link ist ungültig."), 300); }
 })();
+
+// ===== Mehrere Fenster (Browser-Tab und App-Symbol) =====
+// Hat ein anderes Fenster gespeichert, übernimmt dieses den Stand, statt ihn später zu überschreiben.
+const BOOT_V = SRV && SRV.baseV || 0;
+function adopt() {
+  let a, r; try { a = localStorage.getItem(KEY); r = DEMO ? null : localStorage.getItem(SRV_KEY); } catch (e) { return; }
+  if (!DEMO && !srvBusy) { try { const n = JSON.parse(r || "null"); if (n || SRV) SRV = n; } catch (e) { } if (SRV && (SRV.baseV || 0) !== BOOT_V && !srvEditing()) { location.reload(); return; } }
+  if (!a || a === LAST) return;
+  const v = ST.view; load(); ST.view = v; rebuild(); if (!srvEditing()) render();
+}
+addEventListener("storage", e => { if (!e.key || e.key === KEY || (!DEMO && e.key === SRV_KEY)) adopt(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") adopt(); });
+addEventListener("pageshow", adopt);
 
 // ===== Render =====
 function render(v) {

@@ -7,9 +7,11 @@
 
 **Try it:** [open the demo](https://teracolors.github.io/etappe/?demo) – a sample winter trip from Hamburg by ferry to Oslo and on to Trondheim, no sign-up needed. · **Status:** early development
 
-| Today | Route | Re-plan | Places |
-|---|---|---|---|
-| ![Today view with the day's stage, travel guide and nearby alternatives](docs/screenshots/today.png) | ![Route view with fixed points such as the ferry](docs/screenshots/route.png) | ![Re-planning when a stage can't be reached](docs/screenshots/replan.png) | ![List of overnight spots, water and disposal points](docs/screenshots/places.png) |
+| Map | Today | Re-plan |
+|---|---|---|
+| ![Schematic map with country outlines, the route, all stops and today’s stage highlighted](docs/screenshots/map.png) | ![Today view with the day’s stage and travel guide](docs/screenshots/today.png) | ![Re-planning: planned place, why it is out of reach, the alternative, and from when the plan fits again](docs/screenshots/replan.png) |
+| **Map in dark mode** | **Route** | **Places** |
+| ![The same map in dark mode](docs/screenshots/map-dark.png) | ![Route view with fixed points such as the ferry](docs/screenshots/route.png) | ![List of overnight spots, water and disposal points](docs/screenshots/places.png) |
 
 > **Plan the whole trip – every stage, every place to sleep, every sight along the way. Works offline. Re-plans itself when the day doesn't go to plan.**
 
@@ -18,6 +20,7 @@
 etappe (German for *stage* or *leg of a journey*) is an offline-first trip planner for road trips by camper van, motorhome and motorcycle. It breaks a route into daily stages and gives each stage everything a traveller actually needs on the road:
 
 - **A day-by-day plan** with distance, driving time and a short travel guide for each stage
+- **A schematic overview map** with country outlines, all stops, your progress and position – drawn by the app itself, so it works without a connection
 - **Places to sleep** – campsites, motorhome stopovers, wild-camping spots where legal, and alternatives nearby
 - **Service points** – fresh water, grey/black water disposal, fuel and charging
 - **Sightseeing along the route** – viewpoints, towns, nature and detours worth taking

@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Entering a departure time no longer replaces known overnight places
 - Distances were wrong after a change on the previous day; places passed on both the outbound and return leg are told apart
 - Moving the ferry also moves what was planned for the arrival day
+- With thousands of offline places loaded, planning stays fast and the list shows the best 15
+- If the browser storage is full, the plan is kept and offline data is dropped instead
 - Edits were lost when the app was open in two windows, or when a form was closed with X instead of saved
 - A typed start or destination address now also updates the coordinates
 

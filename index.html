@@ -339,12 +339,26 @@ function project(route, lat, lon, near) {
   return best;
 }
 
+function routeBoxes(P) {
+  const out = [];
+  for (let i = 1; i < P.length; i += 50) {
+    const z = Math.min(P.length, i + 50), b = { i, z, a0: 90, a1: -90, o0: 180, o1: -180 };
+    for (let k = i - 1; k < z; k++) { b.a0 = Math.min(b.a0, P[k].la); b.a1 = Math.max(b.a1, P[k].la); b.o0 = Math.min(b.o0, P[k].lo); b.o1 = Math.max(b.o1, P[k].lo); }
+    out.push(b);
+  }
+  return out;
+}
+
 // Alle Stellen, an denen die Route nahe an einem Punkt vorbeiführt (Hin- und Rückweg getrennt)
 function projectAll(route, lat, lon, maxOff) {
   maxOff = maxOff == null ? 30 : maxOff;
   const P = route.pts, hits = []; let best = null;
   const kx = Math.cos(lat * Math.PI / 180) * 111.32, ky = 110.57;
-  for (let i = 1; i < P.length; i++) {
+  const B = route.boxes || (route.boxes = routeBoxes(P)); // weit entfernte Abschnitte überspringen (gleiches Ergebnis, viel schneller)
+  for (const x of B) {
+   const ex = Math.max(0, x.o0 - lon, lon - x.o1) * kx, ey = Math.max(0, x.a0 - lat, lat - x.a1) * ky, min = Math.hypot(ex, ey);
+   if (best && min > maxOff && min >= best.off) continue;
+   for (let i = x.i; i < x.z; i++) {
     const a = P[i - 1], b = P[i]; if (b.sea) continue;
     const ax = (a.lo - lon) * kx, ay = (a.la - lat) * ky, bx = (b.lo - lon) * kx, by = (b.la - lat) * ky;
     const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
@@ -352,6 +366,7 @@ function projectAll(route, lat, lon, maxOff) {
     const px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py), al = a.al + t * (b.al - a.al);
     if (!best || d < best.off) best = { al, off: d };
     if (d <= maxOff) hits.push({ al, off: d });
+   }
   }
   if (!hits.length) return [best];
   hits.sort((p, q) => p.al - q.al);
@@ -434,7 +449,11 @@ function replan(route, placed, start, S, anchorList, mustSights, mode, lastShowe
     const bud = days.map(k => dayBudget(k, S)), sumB = bud.reduce((x, y) => x + y, 0) || 1, total = Math.max(0, A.al - pos) + sightKm(pos, A.al, A.al);
     const end = Object.assign({}, placed.filter(s => s.id === A.id).sort((x, y) => Math.abs(x.al - A.al) - Math.abs(y.al - A.al))[0] || { id: A.id, n: spotName(A.id), off: 0, t: "frei", win: "ja", sh: null }, { al: A.al });
     const orig = days.map(k => plan.orig[k] || DAYS[k].to), oal = orig.map(id => { const p = id && pickPlaced(placed, id, pos); return p ? p.al : route.stopAlong[id]; });
-    const C = placed.filter(s => !(s.t === "port" || s.t === "svc" || s.t === "home" || s.win === "nein" || s.off > MAXOFF || s.al <= pos + 0.5 || s.al >= A.al - 0.5));
+    const C0 = placed.filter(s => !(s.t === "port" || s.t === "svc" || s.t === "home" || s.win === "nein" || s.off > MAXOFF || s.al <= pos + 0.5 || s.al >= A.al - 0.5));
+    // Nach dem Laden der OpenStreetMap-Plätze sind es Tausende: je Abschnitt von 15 km nur die besten in Betracht ziehen
+    const fit = s => (s.off || 0) + ({ ja: 0, teil: 10, unklar: 40 }[s.win] || 0) + (s.sh === true ? 0 : 15) + (s.t === "frei" ? 15 : 0) + (String(s.id).startsWith("osm") ? 10 : 0) - (s.own ? 10 : 0);
+    const keepAll = C0.length <= 120, box = new Map(), C = keepAll ? C0 : [];
+    if (!keepAll) C0.slice().sort((x, y) => fit(x) - fit(y)).forEach(s => { const b = Math.floor(s.al / 15), n = box.get(b) || 0; if (orig.includes(s.id) || !String(s.id).startsWith("osm") || n < 2) { C.push(s); box.set(b, n + 1); } });
     const S0 = here ? Object.assign({}, here, { al: pos, off: 0 }) : { al: pos, off: 0, none: true }; // "hier bleiben"
     const P = [S0, ...C], drive = (p, q) => q === p ? 0 : Math.abs(q.al - p.al) + (q.off || 0), load = (p, q) => drive(p, q) + (q === p ? 0 : sightKm(p.al, q.al, A.al));
     const limit = (d, q) => Math.max(bud[d], q.id === orig[d] ? (plan.km[days[d]] || 0) + 30 : 0) + 5;
@@ -551,7 +570,15 @@ function load() {
   ["trip", "ferry", "sightNote", "dayCfg", "photos", "active"].forEach(k => { if (!ST[k] || typeof ST[k] !== "object") ST[k] = {}; });
   ["fixpts", "ownSights", "own", "osm"].forEach(k => { if (!Array.isArray(ST[k])) ST[k] = []; });
 }
-function save() { try { const t = JSON.stringify(ST); localStorage.setItem(KEY, t); LAST = t; } catch (e) { } srvTouch(); }
+function save() { try { const t = JSON.stringify(ST); localStorage.setItem(KEY, t); LAST = t; } catch (e) { saveFull(); } srvTouch(); }
+// Speicher voll: lieber geladene Karten- und Fotodaten verwerfen als eine Planung verlieren
+function saveFull() {
+  for (const k of ["photos", "osm", "geo"]) {
+    ST[k] = structuredClone(DEF[k]);
+    try { const t = JSON.stringify(ST); localStorage.setItem(KEY, t); LAST = t; setTimeout(() => toast("Der Speicher war voll. Eure Planung ist gesichert, einige Offline-Daten wurden entfernt."), 0); return; } catch (e) { }
+  }
+  setTimeout(() => toast("Speichern nicht möglich: Der Speicher dieses Browsers ist voll oder gesperrt."), 0);
+}
 load();
 
 // ===== Reise (Start, Ziel, Fähre) anwenden =====
@@ -621,12 +648,22 @@ function autoPlan() {
     else if (P.km > bud + 5 && !(!ownLimit(D) && !P.changed && B && P.km <= (B.km || 0) + 30)) AUTO_WARN.push(`${fmtDate(D.d)}: ${Math.round(P.km)} km bis ${shortName(i)}, das Limit sind ${bud} km.`);
   });
 }
+// Geladene OpenStreetMap-Plätze (oft Tausende) nur neu zuordnen, wenn sich Strecke oder Bestand geändert haben
+let OSM_C = null;
+function placedOsm(cur) {
+  if (!ST.osm.length) return [];
+  let sig = ROUTE_C.pts.length + "|" + SPOTS.length; let h = 0; for (const p of ROUTE_C.pts) h = (h * 31 + p.la * 7919 + p.lo * 104729 + p.al * 13) % 1e9; sig += "|" + h;
+  if (OSM_C && OSM_C.src === ST.osm && OSM_C.n === ST.osm.length && OSM_C.sig === sig) return OSM_C.out;
+  const near = (s, o) => Math.abs(s.lat - o.lat) < 0.004 && Math.abs(s.lon - o.lon) < 0.02 && hav([s.lat, s.lon], [o.lat, o.lon]) < 0.4;
+  const out = placeSpots(ROUTE_C, ST.osm.filter(o => !cur.has(o.id) && !SPOTS.some(s => near(s, o))));
+  OSM_C = { src: ST.osm, n: ST.osm.length, sig, out }; return out;
+}
 function rebuild() {
   applyTrip(); makeDays();
   ROUTE_C = buildRoute(ST.geo);
   const cur = new Set(SPOTS.map(s => s.id));
-  const extra = [...ST.own.map(s => Object.assign({ own: true }, s)), ...ST.osm.filter(o => !SPOTS.some(s => hav([s.lat, s.lon], [o.lat, o.lon]) < 0.4))];
-  PLACED = placeSpots(ROUTE_C, [...SPOTS, ...extra.filter(s => !cur.has(s.id))]);
+  const extra = [...ST.own.map(s => Object.assign({ own: true }, s))];
+  PLACED = placeSpots(ROUTE_C, [...SPOTS, ...extra.filter(s => !cur.has(s.id))]).concat(placedOsm(cur));
   autoPlan();
 }
 
@@ -1279,10 +1316,11 @@ function sosLists(from, i) {
   const f = ST.sosFilter, ok = s => f === "win" ? s.win === "ja" : f === "sh" ? s.sh === true : f === "svc" ? !!(s.svc && (s.svc.g === 1 || s.svc.k === 1)) : true;
   const uniq = L => { const seen = new Set(); return L.filter(s => !seen.has(s.id) && seen.add(s.id)); };
   const ahead = uniq(aheadSpots(PLACED, from, 600, Math.max(40, ST.settings.maxOff)).filter(s => ok(s) && s.t !== "home"));
-  const near = ahead.filter(s => s.dist <= ST.sosKm), more = ahead.filter(s => s.dist > ST.sosKm).slice(0, near.length >= 3 ? 2 : 5 - near.length);
+  const osm = s => String(s.id).startsWith("osm"), all = ahead.filter(s => s.dist <= ST.sosKm), rank = s => ({ ja: 0, teil: 1, unklar: 2 }[s.win] || 0) + (osm(s) ? 1.5 : 0);
+  const near = all.length > 15 ? all.slice().sort((x, y) => rank(x) - rank(y) || x.dist - y.dist).slice(0, 15).sort((x, y) => x.dist - y.dist) : all, hidden = all.length - near.length, more = ahead.filter(s => s.dist > ST.sosKm).slice(0, near.length >= 3 ? 2 : 5 - near.length);
   const has = new Set([...near, ...more].map(s => s.id)), lo = DAYS.findIndex(d => d.ferry), sea = lo >= 0 && i > lo ? legFrom(lo + 1) - 1 : -1; // nicht zurück über die Fähre
   const back = uniq(PLACED.filter(s => !has.has(s.id) && ok(s) && !["port", "svc", "home"].includes(s.t) && s.win !== "nein" && s.off <= Math.max(40, ST.settings.maxOff) && s.al < from - 3 && s.al >= Math.max(from - 100, sea)).map(s => Object.assign({}, s, { dist: from - s.al + s.off * 1.3 })).sort((x, y) => x.dist - y.dist)).slice(0, 3);
-  return { near, more, back };
+  return { near, more, back, hidden };
 }
 function renderSos() {
   const i = curDayIdx(), D = DAYS[i], pos = posNow(i), P = planDay(i), from = pos ? pos.al : legFrom(i), last = i === lastI();
@@ -1298,7 +1336,7 @@ function renderSos() {
     const L = sosLists(from, i), item = s => row({ ic: "bed", t: esc(s.n), s: spotSub(s), r: `<b>${Math.round(s.dist)}</b> km`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}" data-ctx="sos"` });
     h += `<div class="sec">Übernachten in den nächsten …</div><div class="seg" id="sosKm">${[50, 100, 150].map(k => `<button data-k="${k}" class="${ST.sosKm === k ? "on" : ""}">${k} km</button>`).join("")}</div>
    <div class="fchips" id="sosF">${[["all", "Alle offenen"], ["win", "Winter bestätigt"], ["sh", "Mit Dusche"], ["svc", "Mit Entsorgung"]].map(([k, t]) => `<button data-f="${k}" class="${ST.sosFilter === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
-    h += L.near.length ? `<div class="list">${L.near.map(item).join("")}</div>` : `<p class="note" style="margin:0 4px 10px">In den nächsten ${ST.sosKm} km ist kein ${ST.sosFilter === "all" ? "" : "passender "}Platz bekannt.${L.more.length || L.back.length ? " Das sind die nächsten Möglichkeiten:" : last ? " Bis nach Hause ist es nicht mehr weit." : ""}</p>`;
+    h += L.near.length ? `<div class="list">${L.near.map(item).join("")}</div>${L.hidden ? `<p class="note" style="margin:0 4px 10px">Die 15 besten von ${L.near.length + L.hidden}. Alle anderen stehen unter „Plätze“.</p>` : ""}` : `<p class="note" style="margin:0 4px 10px">In den nächsten ${ST.sosKm} km ist kein ${ST.sosFilter === "all" ? "" : "passender "}Platz bekannt.${L.more.length || L.back.length ? " Das sind die nächsten Möglichkeiten:" : last ? " Bis nach Hause ist es nicht mehr weit." : ""}</p>`;
     if (L.more.length) h += `<div class="sec">Weiter vorne</div><div class="list">${L.more.map(item).join("")}</div>`;
     if (L.back.length) h += `<div class="sec">Ein Stück zurück</div><div class="list">${L.back.map(item).join("")}</div>`;
     h += `<div class="sec">Nichts dabei?</div><div class="list">${row({ ic: "pin", icc: "y", t: "Dort bleiben, wo wir gerade sind", s: pos ? "Park- oder Rastplatz vor Ort, ab morgen neu verteilen" : `In ${esc(start)} bleiben und ab morgen neu verteilen`, attr: 'id="sosHere"' })}${ST.osm.length ? "" : row({ ic: "dl", t: "Mehr Plätze laden", s: "Aus OpenStreetMap, am besten im WLAN", attr: 'id="sosDl"' })}</div>

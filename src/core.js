@@ -55,12 +55,26 @@ function project(route, lat, lon, near) {
   return best;
 }
 
+function routeBoxes(P) {
+  const out = [];
+  for (let i = 1; i < P.length; i += 50) {
+    const z = Math.min(P.length, i + 50), b = { i, z, a0: 90, a1: -90, o0: 180, o1: -180 };
+    for (let k = i - 1; k < z; k++) { b.a0 = Math.min(b.a0, P[k].la); b.a1 = Math.max(b.a1, P[k].la); b.o0 = Math.min(b.o0, P[k].lo); b.o1 = Math.max(b.o1, P[k].lo); }
+    out.push(b);
+  }
+  return out;
+}
+
 // Alle Stellen, an denen die Route nahe an einem Punkt vorbeiführt (Hin- und Rückweg getrennt)
 function projectAll(route, lat, lon, maxOff) {
   maxOff = maxOff == null ? 30 : maxOff;
   const P = route.pts, hits = []; let best = null;
   const kx = Math.cos(lat * Math.PI / 180) * 111.32, ky = 110.57;
-  for (let i = 1; i < P.length; i++) {
+  const B = route.boxes || (route.boxes = routeBoxes(P)); // weit entfernte Abschnitte überspringen (gleiches Ergebnis, viel schneller)
+  for (const x of B) {
+   const ex = Math.max(0, x.o0 - lon, lon - x.o1) * kx, ey = Math.max(0, x.a0 - lat, lat - x.a1) * ky, min = Math.hypot(ex, ey);
+   if (best && min > maxOff && min >= best.off) continue;
+   for (let i = x.i; i < x.z; i++) {
     const a = P[i - 1], b = P[i]; if (b.sea) continue;
     const ax = (a.lo - lon) * kx, ay = (a.la - lat) * ky, bx = (b.lo - lon) * kx, by = (b.la - lat) * ky;
     const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
@@ -68,6 +82,7 @@ function projectAll(route, lat, lon, maxOff) {
     const px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py), al = a.al + t * (b.al - a.al);
     if (!best || d < best.off) best = { al, off: d };
     if (d <= maxOff) hits.push({ al, off: d });
+   }
   }
   if (!hits.length) return [best];
   hits.sort((p, q) => p.al - q.al);
@@ -150,7 +165,11 @@ function replan(route, placed, start, S, anchorList, mustSights, mode, lastShowe
     const bud = days.map(k => dayBudget(k, S)), sumB = bud.reduce((x, y) => x + y, 0) || 1, total = Math.max(0, A.al - pos) + sightKm(pos, A.al, A.al);
     const end = Object.assign({}, placed.filter(s => s.id === A.id).sort((x, y) => Math.abs(x.al - A.al) - Math.abs(y.al - A.al))[0] || { id: A.id, n: spotName(A.id), off: 0, t: "frei", win: "ja", sh: null }, { al: A.al });
     const orig = days.map(k => plan.orig[k] || DAYS[k].to), oal = orig.map(id => { const p = id && pickPlaced(placed, id, pos); return p ? p.al : route.stopAlong[id]; });
-    const C = placed.filter(s => !(s.t === "port" || s.t === "svc" || s.t === "home" || s.win === "nein" || s.off > MAXOFF || s.al <= pos + 0.5 || s.al >= A.al - 0.5));
+    const C0 = placed.filter(s => !(s.t === "port" || s.t === "svc" || s.t === "home" || s.win === "nein" || s.off > MAXOFF || s.al <= pos + 0.5 || s.al >= A.al - 0.5));
+    // Nach dem Laden der OpenStreetMap-Plätze sind es Tausende: je Abschnitt von 15 km nur die besten in Betracht ziehen
+    const fit = s => (s.off || 0) + ({ ja: 0, teil: 10, unklar: 40 }[s.win] || 0) + (s.sh === true ? 0 : 15) + (s.t === "frei" ? 15 : 0) + (String(s.id).startsWith("osm") ? 10 : 0) - (s.own ? 10 : 0);
+    const keepAll = C0.length <= 120, box = new Map(), C = keepAll ? C0 : [];
+    if (!keepAll) C0.slice().sort((x, y) => fit(x) - fit(y)).forEach(s => { const b = Math.floor(s.al / 15), n = box.get(b) || 0; if (orig.includes(s.id) || !String(s.id).startsWith("osm") || n < 2) { C.push(s); box.set(b, n + 1); } });
     const S0 = here ? Object.assign({}, here, { al: pos, off: 0 }) : { al: pos, off: 0, none: true }; // "hier bleiben"
     const P = [S0, ...C], drive = (p, q) => q === p ? 0 : Math.abs(q.al - p.al) + (q.off || 0), load = (p, q) => drive(p, q) + (q === p ? 0 : sightKm(p.al, q.al, A.al));
     const limit = (d, q) => Math.max(bud[d], q.id === orig[d] ? (plan.km[days[d]] || 0) + 30 : 0) + 5;

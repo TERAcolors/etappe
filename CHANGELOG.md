@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Demo mode with a sample trip (Hamburg – ferry to Oslo – Trondheim): opens without a password, via the start screen or `?demo`
 - `build.py` works without password or private trip data
 - Screenshots in the README
+- Import places via link (`#import=…`, created with `tools/import-link.py`): adds them to your own places, nothing is sent to a server
 - Optional sync between two phones via a private GitHub Gist, end-to-end encrypted with the app password; newer changes win, the other state is kept as a restorable backup
 
 ## [0.1.0] – 2026-12-21

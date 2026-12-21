@@ -1092,6 +1092,39 @@ if (!DEMO) (function syInit() {
   setTimeout(() => syncNow(), 1500);
 })();
 
+// ===== Plätze per Link übernehmen: …/#import=<base64url-JSON-Liste> =====
+// Der Teil nach # wird nie an einen Server geschickt. Übernommene Plätze landen bei den eigenen Plätzen
+// (und mit dem Handy-Abgleich auch auf dem zweiten Handy). Gleiche id = Platz wird aktualisiert.
+function importSpots(list) {
+  const pick = (v, ok, d) => ok.includes(v) ? v : d, tri = v => v === 1 ? 1 : v === 0 ? 0 : null;
+  let added = 0, updated = 0;
+  (Array.isArray(list) ? list : []).forEach(s => {
+    if (!s || !s.id || !s.n || !isFinite(+s.lat) || !isFinite(+s.lon)) return;
+    const o = {
+      id: "own_" + String(s.id).replace(/[^\w-]/g, "").slice(0, 40), n: String(s.n).slice(0, 120), lat: +s.lat, lon: +s.lon,
+      t: pick(s.t, ["privat", "stell", "camp", "frei"], "stell"), win: pick(s.win, ["ja", "teil", "unklar", "nein"], "unklar"),
+      sh: s.sh === true ? true : s.sh === false ? false : null, note: s.note ? String(s.note).slice(0, 600) : "",
+      addr: s.addr ? String(s.addr).slice(0, 200) : undefined, navAddr: !!s.addr, approx: !!s.approx,
+      web: /^https:\/\//.test(s.web || "") ? String(s.web) : undefined,
+      svc: s.svc ? { w: tri(s.svc.w), g: tri(s.svc.g), k: tri(s.svc.k), n: s.svc.n ? String(s.svc.n).slice(0, 200) : undefined } : undefined,
+      el: null, c: s.c ? String(s.c).slice(0, 2) : ""
+    };
+    const i = ST.own.findIndex(x => x.id === o.id);
+    if (i >= 0) { ST.own[i] = o; updated++; } else { ST.own.push(o); added++; }
+  });
+  return { added, updated };
+}
+(function importFromLink() {
+  const m = /^#import=([\w-]+)$/.exec(location.hash); if (!m) return;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { }
+  try {
+    const b = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const list = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b + "===".slice((b.length + 3) % 4)), c => c.charCodeAt(0))));
+    const r = importSpots(list); save(); rebuild();
+    setTimeout(() => toast(`${r.added} Plätze übernommen${r.updated ? `, ${r.updated} aktualisiert` : ""} – zu finden unter „Plätze“.`), 300);
+  } catch (e) { setTimeout(() => toast("Der Import-Link ist ungültig."), 300); }
+})();
+
 // ===== Render =====
 function render(v) {
   if (v) { ST.view = v; save(); window.scrollTo(0, 0); }

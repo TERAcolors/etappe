@@ -5,8 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Removed
+
+- Animated van in the stage bar
+
 ### Added
 
+- Demo mode with a sample trip (Hamburg – ferry to Oslo – Trondheim): opens without a password, via the start screen or `?demo`
+- `build.py` works without password or private trip data
+- Screenshots in the README
 - Optional sync between two phones via a private GitHub Gist, end-to-end encrypted with the app password; newer changes win, the other state is kept as a restorable backup
 
 ## [0.1.0] – 2026-12-21

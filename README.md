@@ -5,7 +5,11 @@
 [![PWA](https://img.shields.io/badge/PWA-offline--first-5a0fc8.svg)](https://teracolors.github.io/etappe/)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**Live app:** [teracolors.github.io/etappe](https://teracolors.github.io/etappe/) · **Status:** early development · a public demo mode is coming next
+**Try it:** [open the demo](https://teracolors.github.io/etappe/?demo) – a sample winter trip from Hamburg by ferry to Oslo and on to Trondheim, no sign-up needed. · **Status:** early development
+
+| Today | Route | Re-plan | Places |
+|---|---|---|---|
+| ![Today view with the day's stage, travel guide and nearby alternatives](docs/screenshots/today.png) | ![Route view with fixed points such as the ferry](docs/screenshots/route.png) | ![Re-planning when a stage can't be reached](docs/screenshots/replan.png) | ![List of overnight spots, water and disposal points](docs/screenshots/places.png) |
 
 > **Plan the whole trip – every stage, every place to sleep, every sight along the way. Works offline. Re-plans itself when the day doesn't go to plan.**
 
@@ -52,8 +56,10 @@ etappe is in an early, actively developed stage and is already being used to pla
 - Re-plan the remaining stages when one doesn't work out, keeping fixed points such as ferries and reservations
 - Work fully offline as an installable PWA
 - Back up and restore trip data
+- Optionally keep two phones in sync – end-to-end encrypted with the trip password
+- **Demo mode** with a sample trip, so anyone can try the app without an account or password
 
-Trip data in this public repository is embedded encrypted; opening it requires a password. The app itself is open, so anyone can study, fork and adapt it.
+The maintainer's own trip is embedded encrypted and opens only with its password. Everyone else gets the demo trip – which also serves as a template for the data format (`src/demo/data.js`).
 
 ## Vision
 
@@ -99,7 +105,8 @@ In the long run, etappe should become what OpenStreetMap is for maps: a shared, 
 - `src/core.js` – planning logic (stages, fixed points, re-planning)
 - `src/ui.js` – user interface
 - `src/template.html` – HTML template
-- `src/build.py` – build script that assembles the app
+- `src/build.py` – build script that assembles the app (`python3 src/build.py`, works without any password)
+- `src/demo/data.js` – the sample trip and reference for the trip data format
 - `test/` – unit tests for the planning core (`npm test`)
 
 ## How Claude helps build etappe

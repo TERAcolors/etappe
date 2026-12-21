@@ -1,6 +1,7 @@
 {
 // ===== Zustand =====
-const KEY = "rt_fin_v1";
+const DEMO = !!window.ETAPPE_DEMO;
+const KEY = DEMO ? "etappe_demo_v1" : "rt_fin_v1";
 const DEF = { v: 4, dayCfg: {}, photos: {}, settings: { freeKm: 650, workKm: 400, ferryKm: 60, speed: 75, maxOff: 20 }, fixed: ["gal", "rii"], must: { a_rii: true }, active: {}, pos: null, own: [], osm: [], geo: {}, view: "today", dayOv: null, sosKm: 100, sosFilter: "all", trip: {}, ferry: {}, fixpts: [], ownSights: [], sightNote: {}, detF: "all" };
 let ST;
 function load() {
@@ -320,9 +321,6 @@ rebuild();
 function sightSub(a) { const d = sightDay(a); return [`Tag ${d.i + 1} · ${dShort(DAYS[d.i].d)}`, a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, a.cat].filter(Boolean).join(" · "); }
 
 // ===== Kopf + Etappenleiste =====
-// Kleiner VW-Bus (T6.1 California mit Aufstelldach) im Linienstil
-const VAN = `<svg viewBox="0 0 40 24" aria-hidden="true"><path d="M7 6.2l2.2-3.6h15.6l2.6 3.6" fill="#e9eef2" stroke="#1d2b37" stroke-width="1" stroke-linejoin="round"/><path d="M2.4 17.6V8.4C2.4 7.1 3.4 6 4.8 6h21.6c1.2 0 2.3.6 3 1.6l3.9 5.4 3.3 1.1c1 .3 1.6 1.2 1.6 2.2v1.3c0 .8-.6 1.4-1.4 1.4H3.8c-.8 0-1.4-.6-1.4-1.4z" fill="#8f9aa4" stroke="#1d2b37" stroke-width="1.1" stroke-linejoin="round"/><path d="M2.4 13.4h35" stroke="#7b8790" stroke-width="1"/><path d="M27.3 7.6h2.2l3.6 5h-5.8z" fill="#c9e3f2" stroke="#1d2b37" stroke-width=".9" stroke-linejoin="round"/><rect x="5" y="7.6" width="8.6" height="4.4" rx="1" fill="#c9e3f2" stroke="#1d2b37" stroke-width=".9"/><rect x="15" y="7.6" width="10.6" height="4.4" rx="1" fill="#c9e3f2" stroke="#1d2b37" stroke-width=".9"/><path d="M26 8v9" stroke="#1d2b37" stroke-width=".7"/><path d="M36.8 15.4h1.4" stroke="#ffe9a8" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="18.6" r="3.3" fill="#1b2026"/><circle cx="10" cy="18.6" r="1.4" fill="#c5ccd2"/><circle cx="30.5" cy="18.6" r="3.3" fill="#1b2026"/><circle cx="30.5" cy="18.6" r="1.4" fill="#c5ccd2"/></svg>`;
-let VAN_DONE = false;
 function renderHead() {
   const i = curDayIdx(), D = DAYS[i], t = todayIso();
   const before = t < DAYS[0].d ? Math.round((new Date(DAYS[0].d) - new Date(t)) / 864e5) : 0;
@@ -336,11 +334,9 @@ function renderHead() {
     const cls = k < i ? "done" : k === i ? "cur" : "";
     const ic = d.ferry || d.sea ? icon("ferry") : k === lastI() ? icon("home") : fx.has(k) ? icon("lock") : "";
     const pk = planDay(k).km, kmTxt = d.sea && d.lim == null ? "Fähre" : Math.round(pk) + " km";
-    h += `<button class="stop ${cls}${ic ? " sym" : ""}${k === i ? " vanhere" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
+    h += `<button class="stop ${cls}${ic ? " sym" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
   });
-  const st = $("#stops"); st.innerHTML = h + `<div id="van" aria-hidden="true">${VAN}</div>`;
-  const vh = st.querySelector(".vanhere"), van = $("#van");
-  if (vh) { const x = vh.offsetLeft - 19, prev = vh.previousElementSibling && vh.previousElementSibling.classList.contains("stop") ? vh.previousElementSibling : null; if (!VAN_DONE && prev) { van.style.transition = "none"; van.style.left = (prev.offsetLeft - 19) + "px"; void van.offsetWidth; van.style.transition = ""; requestAnimationFrame(() => van.style.left = x + "px"); VAN_DONE = true; } else van.style.left = x + "px"; } else van.style.display = "none";
+  const st = $("#stops"); st.innerHTML = h;
   st.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { const k = +b.dataset.goday; if (k < 0) { tripSheet(); return; } ST.dayOv = k === dayIndex(todayIso()) ? null : DAYS[k].d; save(); render("today"); });
   const cur = st.querySelector(".stop.cur"); if (cur) st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.clientWidth / 2;
 }
@@ -482,7 +478,7 @@ function strip(s) { const o = Object.assign({}, s); delete o.alts; return o; }
 function phaseOf(i) {
   const fi = DAYS.findIndex(d => d.ferry); if (i > fi) return "Rückreise";
   const s = planDay(i).spot, c = s && s.c;
-  return c === "SE" ? "Schweden" : c === "FI" ? "Finnland" : "Deutschland und Dänemark";
+  return DEMO ? ({ DE: "Deutschland", DK: "Dänemark", NO: "Norwegen" })[c] || "Unterwegs" : c === "SE" ? "Schweden" : c === "FI" ? "Finnland" : "Deutschland und Dänemark";
 }
 function renderRoute() {
   const t = T(), tot = DAYS.reduce((x, _, i) => x + (DAYS[i].sea ? 0 : planDay(i).km), 0);
@@ -827,9 +823,9 @@ function renderMore() {
   const PS = packStats();
   $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
   <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
-  <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
-  <div class="sec">Daten</div><div class="list">${row({ ic: "lock", icc: syOn() ? "y" : "", t: "Mit zweitem Handy teilen", s: syOn() ? (SY.err ? "Problem beim Abgleich" : "Verbunden · " + syTime(SY.lastOk)) : "Aus – verschlüsselter Abgleich über GitHub", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
-  $("#mSync").onclick = syncSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: DEMO ? "Regeln und Tipps" : "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
+  <div class="sec">Daten</div><div class="list">${DEMO ? "" : row({ ic: "lock", icc: syOn() ? "y" : "", t: "Mit zweitem Handy teilen", s: syOn() ? (SY.err ? "Problem beim Abgleich" : "Verbunden · " + syTime(SY.lastOk)) : "Aus – verschlüsselter Abgleich über GitHub", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
+  if (!DEMO) $("#mSync").onclick = syncSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
   $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
   $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
   $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
@@ -962,7 +958,7 @@ var SY = null, syApplying = false, syTimer = null, syBusy = false;
 const SYNC_KEY = "etappe_sync", SYNC_PREV = "etappe_sync_prev", SYNC_FILE = "etappe-sync.json";
 const SYNC_FIELDS = ["fixed", "must", "active", "own", "settings", "trip", "ferry", "fixpts", "ownSights", "sightNote", "dayCfg", "pack"];
 function sySave() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); } catch (e) { } }
-function syOn() { return !!(SY && SY.token && SY.gist); }
+function syOn() { return !DEMO && !!(SY && SY.token && SY.gist); }
 function sySubset() { const o = {}; SYNC_FIELDS.forEach(k => { if (ST[k] !== undefined) o[k] = ST[k]; }); return o; }
 function syncTouch() {
   if (!SY || syApplying) return;
@@ -1085,7 +1081,7 @@ function syncSheet() {
     }
   });
 }
-(function syInit() {
+if (!DEMO) (function syInit() {
   try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}") || {}; } catch (e) { SY = {}; }
   if (!SY.dev) SY.dev = Math.random().toString(36).slice(2, 10);
   if (SY.hash == null) { SY.hash = JSON.stringify(sySubset()); SY.localT = 0; SY.dirty = false; }

@@ -19,6 +19,7 @@ Thanks for wanting to help! etappe is built by and for people who travel by road
 | `src/ui.js` | User interface |
 | `src/template.html` | HTML and CSS template |
 | `src/build.py` | Assembles `src/` into the built app |
+| `src/demo/data.js` | Sample trip for the demo mode, and reference for the data format |
 | `test/` | Unit tests for `src/core.js` |
 
 ## Getting started
@@ -33,9 +34,14 @@ npm test
 
 The tests run on a small fictional route and need no trip data. They also run automatically on every pull request.
 
-### A note on trip data
+### Running the app locally
 
-The built app currently contains the maintainer's own trip, embedded encrypted – so the app at the moment opens only with a password, and `src/build.py` needs that trip data to build. A public **demo mode with a fictional sample trip** is the next milestone and will let everyone run and build the app locally. Until then, the planning core (`src/core.js`) and its tests are the best place to start.
+```sh
+python3 src/build.py      # assembles src/ into index.html (needs Python 3)
+python3 -m http.server    # then open http://localhost:8000/?demo
+```
+
+Without a password the build contains only the demo trip from `src/demo/data.js`, so you can run and change everything locally. `src/demo/data.js` also documents the trip data format – a good starting point if you want to plan your own trip.
 
 ## Pull requests
 

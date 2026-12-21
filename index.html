@@ -278,6 +278,10 @@ const PACK_SEED = [
 
 </script>
 <script type="text/plain" id="appcode">
+// Trip server (Supabase). The key is a publishable key: on its own it opens nothing, every call also needs a device token.
+// Running your own server: create a Supabase project, run server/schema.sql and put its URL and publishable key here.
+const SERVER = { url: "https://zfvdmdlfjasplxouryjd.supabase.co", key: "sb_publishable_C4vF8fWxZRv7QbjzJh6txw_h7VS4wGg" };
+
 // ===== Rechenkern: Route, Projektion, Notfallsuche, Neuplanung (kein DOM) =====
 
 const R_EARTH = 6371;
@@ -503,8 +507,47 @@ function fmtDate(iso) { const d = new Date(iso + "T12:00:00"); return d.toLocale
 if (typeof module !== "undefined") module.exports = { hav, buildRoute, project, projectAll, placeSpots, pickPlaced, aheadSpots, replan, dayBudget, pointAt, addDays, dayIndex };
 
 {
-// ===== Zustand =====
 const DEMO = !!window.ETAPPE_DEMO;
+// ===== Reise-Server, Teil 1: Reisedaten vom Server über die eingebauten legen (vor allem anderen) =====
+// SRV.base = letzter Stand der Reisedaten, SRV.shadow = zuletzt abgeglichener Planungsstand
+var SRV = null, srvBusy = false, srvTimer = null, srvApplying = false;
+const SRV_KEY = "etappe_srv", SRV_PREV = "etappe_srv_prev";
+const SRV_DOCS = { TRIP, ROUTE, LEGKM, LEGSEA, SHORT, COUNTRY, COUNTRY_SRC, SVC_RULES, SVC_SRC, PACK_SEED };
+const SRV_BASEKINDS = ["spots", "sights", "days", "guide", "doc"];
+function srvSave() { try { localStorage.setItem(SRV_KEY, JSON.stringify(SRV)); return true; } catch (e) { return false; } }
+function srvOn() { return !DEMO && !!(SRV && SRV.token); }
+const srvCanon = v => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, y) => (o[y] = x[y], o), {}) : x);
+// Eingebaute Reisedaten als Einzelteile (für den ersten Upload); Buchungsnummern bleiben auf dem Handy
+const SRV_BUILTIN = DEMO ? [] : (() => {
+  const L = [], add = (k, id, v) => { if (v != null) L.push({ k, id: String(id), v: JSON.parse(JSON.stringify(v)) }); };
+  SPOTS.forEach(s => add("spots", s.id, s)); SIGHTS.forEach(s => add("sights", s.id, s));
+  BASE_DAYS.forEach((D, i) => { add("days", D.d, D); add("guide", D.d, GUIDE[i]); });
+  Object.keys(SRV_DOCS).forEach(k => add("doc", k, SRV_DOCS[k]));
+  L.forEach(x => { if (x.k === "doc" && x.id === "TRIP" && x.v.ferry) delete x.v.ferry.ref; });
+  return L;
+})();
+function srvOverlay(B) {
+  const vals = k => Object.values(B[k] || {}), ok = s => s && s.id && isFinite(s.lat) && isFinite(s.lon) && s.n;
+  if (!vals("spots").some(ok) || !vals("days").length || !B.doc || !B.doc.ROUTE || !B.doc.TRIP) return false;
+  const ref = TRIP.ferry && TRIP.ferry.ref;
+  const fill = (t, v) => { if (Array.isArray(t)) { t.length = 0; t.push(...v); } else { Object.keys(t).forEach(k => delete t[k]); Object.assign(t, v); } };
+  Object.keys(SRV_DOCS).forEach(k => { if (B.doc[k]) fill(SRV_DOCS[k], JSON.parse(JSON.stringify(B.doc[k]))); });
+  if (ref && TRIP.ferry) TRIP.ferry.ref = ref;
+  fill(SPOTS, vals("spots").filter(ok)); fill(SIGHTS, vals("sights").filter(ok));
+  const D = vals("days").filter(x => x && x.d).sort((a, b) => a.d < b.d ? -1 : 1);
+  fill(BASE_DAYS, D); fill(GUIDE, Array.isArray(GUIDE) ? D.map(x => (B.guide || {})[x.d] || { sec: [] }) : D.reduce((o, x, i) => (o[i] = (B.guide || {})[x.d] || { sec: [] }, o), {}));
+  return true;
+}
+if (!DEMO) {
+  try { SRV = JSON.parse(localStorage.getItem(SRV_KEY) || "null"); } catch (e) { SRV = null; }
+  if (SRV && SRV.token && SRV.base) {
+    // Startet die App mit den Serverdaten nicht, nimmt der nächste Start die eingebauten
+    if (SRV.booting) { SRV.skip = SRV.baseV; SRV.booting = false; srvSave(); }
+    if (SRV.skip !== SRV.baseV) { SRV.booting = true; srvSave(); srvOverlay(JSON.parse(JSON.stringify(SRV.base))); }
+  }
+}
+
+// ===== Zustand =====
 const KEY = DEMO ? "etappe_demo_v1" : "rt_fin_v1";
 const DEF = { v: 4, dayCfg: {}, photos: {}, settings: { freeKm: 650, workKm: 400, ferryKm: 60, speed: 75, maxOff: 20 }, fixed: ["gal", "rii"], must: { a_rii: true }, active: {}, pos: null, own: [], osm: [], geo: {}, view: "today", dayOv: null, sosKm: 100, sosFilter: "all", trip: {}, ferry: {}, fixpts: [], ownSights: [], sightNote: {}, detF: "all" };
 let ST;
@@ -521,7 +564,7 @@ function load() {
   ["trip", "ferry", "sightNote", "dayCfg", "photos", "active"].forEach(k => { if (!ST[k] || typeof ST[k] !== "object") ST[k] = {}; });
   ["fixpts", "ownSights", "own", "osm"].forEach(k => { if (!Array.isArray(ST[k])) ST[k] = []; });
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } syncTouch(); }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } srvTouch(); }
 load();
 
 // ===== Reise (Start, Ziel, Fähre) anwenden =====
@@ -1328,13 +1371,13 @@ function renderMore() {
   $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
   <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
   <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: DEMO ? "Regeln und Tipps" : "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
-  <div class="sec">Daten</div><div class="list">${DEMO ? "" : row({ ic: "lock", icc: syOn() ? "y" : "", t: "Mit zweitem Handy teilen", s: syOn() ? (SY.err ? "Problem beim Abgleich" : "Verbunden · " + syTime(SY.lastOk)) : "Aus – verschlüsselter Abgleich über GitHub", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
-  if (!DEMO) $("#mSync").onclick = syncSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  <div class="sec">Daten</div><div class="list">${DEMO ? "" : row({ ic: "lock", icc: srvOn() ? "y" : "", t: "Gemeinsame Reise", s: srvOn() ? (SRV.err ? "Problem beim Abgleich" : "Verbunden · " + srvTime(SRV.lastOk)) : "Mit zweitem Handy und Claude verbinden", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
+  if (!DEMO) $("#mSync").onclick = srvSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
   $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
   $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
   $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
   $("#mSvc").onclick = () => openSheet("Ver- und Entsorgung im Winter", `<div class="card">${SVC_RULES.map((r, k) => `<h4 style="margin:${k ? 16 : 0}px 0 4px">${esc(r.h)}</h4>${clampP(r.t, 220)}`).join("")}${srcLinks(SVC_SRC)}</div>`);
-  $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen liegen nur auf diesem Handy.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
+  $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen als Text sichern.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
     $("#cp").onclick = async () => { const t = JSON.stringify({ fixed: ST.fixed, must: ST.must, active: ST.active, own: ST.own, settings: ST.settings, trip: ST.trip, ferry: ST.ferry, fixpts: ST.fixpts, ownSights: ST.ownSights, sightNote: ST.sightNote, dayCfg: ST.dayCfg, pack: ST.pack }); $("#ioBox").value = t; try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch (e) { $("#ioBox").select(); toast("Text markiert – bitte kopieren."); } };
     $("#ip").onclick = () => { try { Object.assign(ST, JSON.parse($("#ioBox").value)); save(); load(); rebuild(); closeSheet(); render(); toast("Eingespielt."); } catch (e) { toast("Erst Sicherung ins Feld einfügen."); } };
     $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
@@ -1455,146 +1498,132 @@ function renderPack() {
   $("#pkReset").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { ST.pack.forEach(x => x.done = false); save(); renderPack(); } else { b.dataset.sure = 1; b.textContent = "Wirklich alle Haken entfernen?"; } };
 }
 
-// ===== Abgleich zwischen Handys (GitHub Gist, Ende-zu-Ende verschlüsselt) =====
-// Geteilt werden nur die Planungsdaten (wie bei der Sicherung). Verschlüsselt wird mit dem App-Passwort,
-// GitHub sieht nur unlesbaren Text. Ohne Einrichtung passiert hier nichts.
-var SY = null, syApplying = false, syTimer = null, syBusy = false;
-const SYNC_KEY = "etappe_sync", SYNC_PREV = "etappe_sync_prev", SYNC_FILE = "etappe-sync.json";
-const SYNC_FIELDS = ["fixed", "must", "active", "own", "settings", "trip", "ferry", "fixpts", "ownSights", "sightNote", "dayCfg", "pack"];
-function sySave() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); } catch (e) { } }
-function syOn() { return !DEMO && !!(SY && SY.token && SY.gist); }
-function sySubset() { const o = {}; SYNC_FIELDS.forEach(k => { if (ST[k] !== undefined) o[k] = ST[k]; }); return o; }
-function syncTouch() {
-  if (!SY || syApplying) return;
-  const h = JSON.stringify(sySubset());
-  if (h === SY.hash) return;
-  SY.hash = h; SY.localT = Date.now(); SY.dirty = true; sySave();
-  if (syOn()) { clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(), 4000); }
+// ===== Reise-Server, Teil 2: Abgleich zwischen Handys und Claude =====
+// Jeder Platz, Tag, Fixpunkt usw. ist auf dem Server ein eigener Eintrag. Geschickt wird nur, was sich hier geändert hat.
+const SRV_MAPS = ["must", "active", "settings", "trip", "ferry", "sightNote", "dayCfg"], SRV_LISTS = ["own", "fixpts", "ownSights", "pack"];
+function srvLocal() {
+  const o = {}, put = (k, id, v) => { if (v !== undefined && v !== null) o[k + "|" + id] = srvCanon(JSON.parse(JSON.stringify(v))); };
+  SRV_MAPS.forEach(k => Object.entries(ST[k] || {}).forEach(([id, v]) => { if (!(k === "ferry" && id === "ref")) put(k, id, v); }));
+  SRV_LISTS.forEach(k => (ST[k] || []).forEach(x => { if (x && x.id) put(k, x.id, x); }));
+  (ST.fixed || []).forEach(id => put("fixed", id, true));
+  return o;
 }
-const syB64e = buf => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-const syB64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function syKey(salt, use) {
-  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(localStorage.getItem("etappe_pw") || ""), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, [use]);
+function srvPut(k, id, v, del) {
+  if (SRV_MAPS.includes(k)) { if (del) delete ST[k][id]; else ST[k][id] = v; }
+  else if (SRV_LISTS.includes(k)) { const L = ST[k] || (ST[k] = []), i = L.findIndex(x => x.id === id); if (del) { if (i >= 0) L.splice(i, 1); } else if (i >= 0) L[i] = v; else L.push(v); }
+  else if (k === "fixed") { ST.fixed = ST.fixed.filter(x => x !== id); if (!del) ST.fixed.push(id); }
+  if (k === "trip") { delete ST.geo[FIRST_LEG]; delete ST.geo.home; }
 }
-async function syEnc(obj) {
-  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const c = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await syKey(salt, "encrypt"), new TextEncoder().encode(JSON.stringify(obj)));
-  return JSON.stringify({ v: 1, s: syB64e(salt), iv: syB64e(iv), c: syB64e(c) });
+function srvTouch() { if (!srvOn() || srvApplying) return; clearTimeout(srvTimer); srvTimer = setTimeout(() => srvSync(), 2500); }
+async function srvRpc(fn, body) {
+  const r = await fetch(SERVER.url + "/rest/v1/rpc/etappe_" + fn, { method: "POST", cache: "no-store", headers: { apikey: SERVER.key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { }
+  if (!r.ok) throw new Error(j && /invite/.test(j.message || "") ? "Einladung ungültig, abgelaufen oder schon benutzt" : j && /unknown device/.test(j.message || "") ? "Dieses Handy ist nicht mehr verbunden" : "Server-Fehler " + r.status);
+  return j;
 }
-async function syDec(txt) {
-  const e = JSON.parse(txt);
-  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: syB64d(e.iv) }, await syKey(syB64d(e.s), "decrypt"), syB64d(e.c));
-  return JSON.parse(new TextDecoder().decode(p));
-}
-async function syApi(method, path, body, token) {
-  const r = await fetch("https://api.github.com" + path, { method, cache: "no-store", headers: { Authorization: "Bearer " + (token || SY.token), Accept: "application/vnd.github+json" }, body: body ? JSON.stringify(body) : undefined });
-  if (!r.ok) throw new Error(r.status === 401 ? "Zugangsschlüssel ungültig oder abgelaufen" : r.status === 404 ? "Freigabe nicht gefunden" : r.status === 403 ? "GitHub verweigert den Zugriff (Rechte des Schlüssels prüfen)" : "GitHub-Fehler " + r.status);
-  return r.json();
-}
-async function syRemote() {
-  const g = await syApi("GET", "/gists/" + SY.gist);
-  const f = g.files && g.files[SYNC_FILE];
-  if (!f) return null;
-  let txt = f.content;
-  if (f.truncated && f.raw_url) txt = await (await fetch(f.raw_url, { cache: "no-store" })).text();
-  try { return await syDec(txt); } catch (e) { throw new Error("Daten passen nicht zum App-Passwort"); }
-}
-function syKeepPrev(data) { try { localStorage.setItem(SYNC_PREV, JSON.stringify({ t: Date.now(), data })); } catch (e) { } }
-function syApply(remote) {
-  syKeepPrev(sySubset());
-  syApplying = true;
-  try { Object.assign(ST, remote.data); save(); load(); rebuild(); render(); } finally { syApplying = false; }
-  SY.hash = JSON.stringify(sySubset()); SY.seenT = remote.t; SY.localT = remote.t; SY.dirty = false;
-}
-async function syPush() {
-  const t = SY.localT || Date.now();
-  const content = await syEnc({ t, dev: SY.dev, data: sySubset() });
-  await syApi("PATCH", "/gists/" + SY.gist, { files: { [SYNC_FILE]: { content } } });
-  SY.seenT = t; if (SY.localT === t) SY.dirty = false;
-}
-async function syncNow(manual) {
-  if (!syOn() || syBusy) return;
-  if (!navigator.onLine) { if (manual) toast("Offline – wird abgeglichen, sobald wieder Netz da ist."); return; }
-  syBusy = true;
+const srvEditing = () => $("#sheet").classList.contains("on") || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+async function srvSync(manual, force) {
+  if (!srvOn() || srvBusy) return;
+  if (!navigator.onLine) { if (manual) toast("Offline – wird abgeglichen, sobald wieder Netz da ist."); if (force) SRV.err = "Keine Verbindung zum Server"; return; }
+  const wait = () => !manual && !force && srvEditing(); // nicht mitten in einer Eingabe umbauen
+  if (wait()) { clearTimeout(srvTimer); srvTimer = setTimeout(() => srvSync(), 4000); return; }
+  srvBusy = true; let reload = false;
   try {
-    const remote = await syRemote();
-    const fresh = remote && remote.t > (SY.seenT || 0) && remote.dev !== SY.dev;
-    const sheetOpen = $("#sheet").classList.contains("on");
-    if (fresh && !(SY.dirty && SY.localT > remote.t)) {
-      if (sheetOpen && !manual) { syBusy = false; return; } // nicht mitten in einer Eingabe umbauen
-      syApply(remote); toast("Neuer Stand vom anderen Handy übernommen.");
-    } else if (SY.dirty || !remote) {
-      if (fresh && remote) syKeepPrev(remote.data); // beide haben geändert: der neuere Stand gewinnt, der ältere bleibt als Sicherung
-      await syPush();
-      if (manual) toast("Abgeglichen.");
-    } else if (manual) toast("Alles aktuell.");
-    SY.lastOk = Date.now(); SY.err = "";
-  } catch (e) { SY.err = e.message; if (manual) toast("Abgleich: " + e.message); }
-  syBusy = false; sySave();
-  if (SY.dirty && !SY.err) { clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(), 4000); }
-}
-async function syPairCode() { return "ETAPPE1:" + btoa(await syEnc({ gist: SY.gist, token: SY.token })); }
-function syTime(t) { return t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie"; }
-function syncSheet() {
-  let prev = null; try { prev = JSON.parse(localStorage.getItem(SYNC_PREV) || "null"); } catch (e) { }
-  const intro = `<p class="note" style="margin-top:0">Teilt Umplanungen, Fixpunkte, eigene Plätze, Notizen und Packliste mit einem zweiten Handy. Vor dem Hochladen wird alles mit eurem App-Passwort verschlüsselt – GitHub sieht nur unlesbaren Text. Beide Handys brauchen dasselbe App-Passwort.</p>`;
-  const html = syOn()
-    ? `<div class="card">${intro}<p><b>Verbunden</b> · zuletzt abgeglichen ${esc(syTime(SY.lastOk))}${SY.dirty ? " · Änderungen warten auf Netz" : ""}</p>${SY.err ? `<p style="color:var(--warn)">${esc(SY.err)}</p>` : ""}
-      <div class="btns"><button class="btn w" id="syNow">Jetzt abgleichen</button><button class="btn w" id="syCode">Code für zweites Handy</button></div>
-      <textarea id="syOut" rows="3" style="margin-top:10px;display:none" readonly aria-label="Kopplungscode"></textarea>
-      ${prev ? `<div class="btns"><button class="btn w" id="syPrev">Stand von ${esc(syTime(prev.t))} wiederherstellen</button></div>` : ""}
-      <div class="btns"><button class="btn w" id="syOff">Abgleich beenden</button></div></div>`
-    : `<div class="card">${intro}
-      <h4 style="margin:16px 0 4px">Erstes Handy</h4><p class="note" style="margin:0 0 8px">GitHub-Zugangsschlüssel (Classic Token, nur Recht „gist“) einfügen:</p>
-      <input type="text" id="syTok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…" aria-label="GitHub-Zugangsschlüssel">
-      <div class="btns"><button class="btn w" id="syNew">Freigabe anlegen</button></div>
-      <h4 style="margin:20px 0 4px">Zweites Handy</h4><p class="note" style="margin:0 0 8px">Kopplungscode vom ersten Handy einfügen:</p>
-      <textarea id="syIn" rows="3" aria-label="Kopplungscode" placeholder="ETAPPE1:…"></textarea>
-      <div class="btns"><button class="btn w" id="syJoin">Verbinden</button></div></div>`;
-  openSheet("Mit zweitem Handy teilen", html, () => {
-    const busy = (b, t) => { b.disabled = true; b.textContent = t; };
-    if (syOn()) {
-      $("#syNow").onclick = async e => { busy(e.currentTarget, "Gleiche ab …"); await syncNow(true); syncSheet(); };
-      $("#syCode").onclick = async () => { const c = await syPairCode(), o = $("#syOut"); o.value = c; o.style.display = "block"; o.select(); try { await navigator.clipboard.writeText(c); toast("Code kopiert – auf dem zweiten Handy einfügen."); } catch (x) { toast("Code markiert – bitte kopieren."); } };
-      if (prev) $("#syPrev").onclick = () => { syKeepPrev(sySubset()); Object.assign(ST, prev.data); save(); load(); rebuild(); closeSheet(); render(); toast("Vorheriger Stand wiederhergestellt."); };
-      $("#syOff").onclick = e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich beenden?"; return; } delete SY.token; delete SY.gist; SY.err = ""; sySave(); closeSheet(); renderMore(); toast("Abgleich beendet. Die Daten bleiben auf diesem Handy."); };
+    const R = await srvRpc("pull", { p_token: SRV.token, p_since: SRV.version || 0 });
+    if (wait()) { srvBusy = false; srvTouch(); return; }
+    if (R.version === 0 && SRV.fresh) { // erstes Handy: diese Reise hochladen
+      const cur = srvLocal(), items = [...SRV_BUILTIN, ...Object.entries(cur).map(([p, v]) => srvItem(p, v))];
+      await srvRpc("push", { p_token: SRV.token, p_items: items });
+      SRV.shadow = cur; SRV.fresh = false; SRV.up = items.length;
+      SRV.base = {}; SRV_BUILTIN.forEach(x => (SRV.base[x.k] || (SRV.base[x.k] = {}))[x.id] = x.v); SRV.baseV = 0;
     } else {
-      $("#syNew").onclick = async e => {
-        const tok = $("#syTok").value.trim(); if (!tok) { toast("Erst den Zugangsschlüssel einfügen."); return; }
-        const b = e.currentTarget; busy(b, "Lege an …");
-        try {
-          const t = Date.now();
-          const g = await syApi("POST", "/gists", { description: "etappe – verschlüsselter Reise-Abgleich", public: false, files: { [SYNC_FILE]: { content: await syEnc({ t, dev: SY.dev, data: sySubset() }) } } }, tok);
-          Object.assign(SY, { token: tok, gist: g.id, seenT: t, localT: t, dirty: false, lastOk: Date.now(), err: "", hash: JSON.stringify(sySubset()) }); sySave();
-          renderMore(); syncSheet(); toast("Freigabe angelegt. Jetzt „Code für zweites Handy“ tippen.");
-        } catch (x) { toast(x.message); b.disabled = false; b.textContent = "Freigabe anlegen"; }
-      };
-      $("#syJoin").onclick = async e => {
-        const raw = $("#syIn").value.trim().replace(/\s+/g, "");
-        if (!raw.startsWith("ETAPPE1:")) { toast("Das ist kein etappe-Kopplungscode."); return; }
-        const b = e.currentTarget; busy(b, "Verbinde …");
-        try {
-          let c; try { c = await syDec(atob(raw.slice(8))); } catch (x) { throw new Error("Code passt nicht zum App-Passwort dieses Handys"); }
-          Object.assign(SY, { token: c.token, gist: c.gist, seenT: 0, localT: 0, dirty: false, err: "" }); sySave();
-          await syncNow(true);
-          if (SY.err) { const m = SY.err; delete SY.token; delete SY.gist; sySave(); throw new Error(m); }
-          closeSheet(); renderMore(); toast("Verbunden – ihr seht jetzt denselben Stand.");
-        } catch (x) { toast(x.message); b.disabled = false; b.textContent = "Verbinden"; }
-      };
+      const fresh = SRV.fresh, local = srvLocal(), by = new Set(); let n = 0, baseN = 0;
+      srvApplying = true;
+      if (fresh) { // weiteres Handy: der gemeinsame Stand gilt, der bisherige bleibt als Sicherung
+        try { localStorage.setItem(SRV_PREV, JSON.stringify({ t: Date.now(), data: srvPlan() })); } catch (e) { }
+        SRV.shadow = {}; SRV.base = {};
+        Object.keys(local).forEach(p => { const i = p.indexOf("|"); srvPut(p.slice(0, i), p.slice(i + 1), null, true); delete local[p]; });
+      }
+      R.items.forEach(x => {
+        if (SRV_BASEKINDS.includes(x.k)) {
+          const B = SRV.base[x.k] || (SRV.base[x.k] = {}), a = B[x.id] === undefined ? undefined : srvCanon(B[x.id]), b = x.del ? undefined : srvCanon(x.v);
+          if (a !== b) { if (x.del) delete B[x.id]; else B[x.id] = x.v; baseN++; by.add(x.by); SRV.baseV = x.ver; }
+          return;
+        }
+        const p = x.k + "|" + x.id, was = SRV.shadow[p], now = x.del ? undefined : srvCanon(x.v);
+        if (local[p] !== was && local[p] !== now) { SRV.shadow[p] = now; return; } // hier gleichzeitig geändert: die eigene Änderung bleibt und geht gleich raus
+        if (local[p] !== now) { srvPut(x.k, x.id, x.v, x.del); n++; by.add(x.by); }
+        if (now === undefined) delete SRV.shadow[p]; else SRV.shadow[p] = now;
+      });
+      if (n || fresh) { save(); load(); }
+      srvApplying = false;
+      const cur = srvLocal(), out = [];
+      Object.keys(cur).forEach(p => { if (cur[p] !== SRV.shadow[p]) out.push(srvItem(p, cur[p])); });
+      Object.keys(SRV.shadow).forEach(p => { if (SRV.shadow[p] !== undefined && cur[p] === undefined) out.push(srvItem(p)); });
+      SRV.version = R.version; SRV.fresh = false; reload = baseN > 0;
+      if (n && !reload) { rebuild(); render(); }
+      if (out.length) await srvRpc("push", { p_token: SRV.token, p_items: out });
+      SRV.shadow = cur;
+      if (n + baseN) {
+        SRV.news = fresh ? "Verbunden – ihr seht jetzt denselben Stand." : `${[...by].filter(x => x !== SRV.name).join(" und ") || "Server"}: ${n + baseN} ${n + baseN === 1 ? "Änderung" : "Änderungen"} übernommen.`;
+        if (!reload) { toast(SRV.news); SRV.news = ""; }
+      } else if (manual) toast(out.length ? "Abgeglichen." : "Alles aktuell.");
     }
+    SRV.lastOk = Date.now(); SRV.err = "";
+  } catch (e) { SRV.err = /fetch|network|load failed/i.test(e.message) ? "Keine Verbindung zum Server" : e.message; if (manual) toast("Abgleich: " + SRV.err); }
+  srvApplying = false; srvBusy = false; const saved = srvSave();
+  if (reload && saved) location.reload(); // neue Orte, Tage oder Texte: App mit den neuen Reisedaten starten
+}
+function srvItem(p, v) { const i = p.indexOf("|"), o = { k: p.slice(0, i), id: p.slice(i + 1) }; if (v === undefined) o.del = true; else o.v = JSON.parse(v); return o; }
+function srvPlan() { const o = {}; [...SRV_MAPS, ...SRV_LISTS, "fixed"].forEach(k => { if (ST[k] !== undefined) o[k] = ST[k]; }); return JSON.parse(JSON.stringify(o)); }
+async function srvJoin(raw) {
+  const m = /([0-9a-f]{32})\s*$/i.exec(raw || ""); if (!m) throw new Error("Das ist keine etappe-Einladung");
+  const r = await srvRpc("join", { p_code: m[1].toLowerCase() });
+  SRV = { token: r.token, name: r.name, version: 0, shadow: {}, base: null, baseV: 0, fresh: true };
+  if (!srvSave()) throw new Error("Speicher auf diesem Handy ist voll");
+  await srvSync(false, true);
+  if (SRV.err) throw new Error(SRV.err + " – die App versucht es gleich noch einmal.");
+}
+const srvTime = t => t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie";
+function srvSheet() {
+  let prev = null; try { prev = JSON.parse(localStorage.getItem(SRV_PREV) || "null"); } catch (e) { }
+  const intro = `<p class="note" style="margin-top:0">Eure Reise liegt auf dem Reise-Server. Verbundene Handys und Claude arbeiten am selben Stand, ohne Netz läuft die App mit dem letzten weiter. Standort, Fotos und Buchungsnummer der Fähre bleiben auf diesem Handy.</p>`;
+  const html = srvOn()
+    ? `<div class="card">${intro}<p><b>Verbunden als ${esc(SRV.name)}</b> · zuletzt ${esc(srvTime(SRV.lastOk))}</p>${SRV.err ? `<p style="color:var(--warn)">${esc(SRV.err)}</p>` : ""}${SRV.skip != null && SRV.skip === SRV.baseV ? `<p style="color:var(--warn)">Die letzten Reisedaten vom Server ließen sich nicht öffnen. Die App nutzt die eingebauten.</p>` : ""}
+      <div class="btns"><button class="btn w" id="svNow">Jetzt abgleichen</button></div>
+      <h4 style="margin:20px 0 4px">Weiteres Handy einladen</h4><input type="text" id="svWho" placeholder="Name, z. B. Mariana" aria-label="Name"><div class="btns"><button class="btn w" id="svInv">Einladung teilen</button></div>
+      <p class="note">Gilt einmal und 2 Tage lang. Das Handy braucht auch euer App-Passwort.</p>
+      ${prev ? `<div class="btns"><button class="btn w" id="svPrev">Stand vor dem Verbinden wiederherstellen</button></div>` : ""}
+      <div class="btns"><button class="btn w" id="svOff">Dieses Handy trennen</button></div></div>`
+    : `<div class="card">${intro}<label class="k" for="svIn">Einladung</label><input type="text" id="svIn" autocomplete="off" placeholder="Link oder Code einfügen"><div class="btns"><button class="btn p w" id="svJoin">Verbinden</button></div></div>`;
+  openSheet("Gemeinsame Reise", html, () => {
+    const on = (s, f) => { const b = $(s); if (b) b.onclick = f; };
+    on("#svNow", async () => { await srvSync(true); if (srvOn()) srvSheet(); });
+    on("#svInv", async () => {
+      const who = $("#svWho").value.trim(); if (!who) { toast("Erst einen Namen eintragen."); return; }
+      try {
+        const url = location.origin + location.pathname + "#verbinden=" + await srvRpc("invite", { p_token: SRV.token, p_name: who });
+        try { if (navigator.share) { await navigator.share({ title: "etappe – gemeinsame Reise", url }); return; } } catch (e) { if (e.name === "AbortError") return; }
+        try { await navigator.clipboard.writeText(url); toast("Einladung kopiert."); } catch (e) { $("#svWho").value = url; $("#svWho").select(); toast("Einladung markiert – bitte kopieren."); }
+      } catch (e) { toast(e.message); }
+    });
+    on("#svPrev", () => { Object.assign(ST, prev.data); try { localStorage.removeItem(SRV_PREV); } catch (e) { } save(); load(); rebuild(); closeSheet(); render(); toast("Wiederhergestellt – gilt jetzt für alle Handys."); });
+    on("#svOff", async e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich trennen?"; return; } try { await srvRpc("leave", { p_token: SRV.token }); } catch (x) { } localStorage.removeItem(SRV_KEY); location.reload(); });
+    on("#svJoin", async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "Verbinde …"; try { await srvJoin($("#svIn").value); srvWelcome(); } catch (x) { toast(x.message); b.disabled = false; b.textContent = "Verbinden"; } });
   });
 }
-if (!DEMO) (function syInit() {
-  try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}") || {}; } catch (e) { SY = {}; }
-  if (!SY.dev) SY.dev = Math.random().toString(36).slice(2, 10);
-  if (SY.hash == null) { SY.hash = JSON.stringify(sySubset()); SY.localT = 0; SY.dirty = false; }
-  sySave();
-  addEventListener("online", () => syncNow());
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
-  setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 60000);
-  setTimeout(() => syncNow(), 1500);
-})();
+function srvWelcome() { closeSheet(); render("more"); if (SRV.up) toast(`Verbunden – Reise hochgeladen (${SRV.up} Einträge).`); }
+if (!DEMO) {
+  const m = /^#verbinden=([0-9a-f]{32})$/i.exec(location.hash);
+  if (m) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { }
+    setTimeout(async () => { if (srvOn()) { toast("Dieses Handy ist schon verbunden."); return; } try { await srvJoin(m[1]); srvWelcome(); } catch (e) { toast(e.message); } }, 300);
+  }
+  addEventListener("online", () => srvSync());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") srvSync(); });
+  setInterval(() => { if (document.visibilityState === "visible") srvSync(); }, 20000);
+  setTimeout(() => { if (SRV && SRV.news) { toast(SRV.news); SRV.news = ""; srvSave(); } srvSync(); }, 1200);
+}
 
 // ===== Plätze per Link übernehmen: …/#import=<base64url-JSON-Liste> =====
 // Der Teil nach # wird nie an einen Server geschickt. Übernommene Plätze landen bei den eigenen Plätzen
@@ -1642,6 +1671,7 @@ function render(v) {
 }
 addEventListener("online", renderHead); addEventListener("offline", renderHead);
 render();
+if (SRV && SRV.booting) { SRV.booting = false; srvSave(); }
 window.scrollTo(0, 0);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
 }

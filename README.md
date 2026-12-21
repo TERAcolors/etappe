@@ -39,7 +39,7 @@ etappe is the tool that was missing on those trips: one place for the whole jour
 ## Principles
 
 - **Offline first.** Everything needed for the next days of the trip is stored on the device. No signal is the normal case, not an error.
-- **Privacy by design.** Trips and locations stay on the user's device. No tracking, no ads, no selling of location data. Sharing and sync are opt-in and end-to-end encrypted.
+- **Privacy by design.** Trips and locations stay on the user's device. No tracking, no ads, no selling of location data. Sharing is opt-in and runs on a server you control; location, photos and booking numbers never leave the phone.
 - **Fixed points are sacred.** Ferries, reservations and appointments are anchors. Re-planning moves everything else around them.
 - **Open data, open code.** Built on open sources such as OpenStreetMap, with clear attribution and licences. Contributions of data and code are welcome.
 - **Made for real vehicles.** Vehicle height, length, weight and type (van, motorhome, motorcycle) shape the route and the places suggested.
@@ -56,7 +56,7 @@ etappe is in an early, actively developed stage and is already being used to pla
 - Re-plan the remaining stages when one doesn't work out, keeping fixed points such as ferries and reservations
 - Work fully offline as an installable PWA
 - Back up and restore trip data
-- Optionally keep two phones in sync – end-to-end encrypted with the trip password
+- Optionally share a trip between several phones through your own small server (Supabase, `server/schema.sql`) – and let an assistant such as Claude edit it with you
 - **Demo mode** with a sample trip, so anyone can try the app without an account or password
 
 The maintainer's own trip is embedded encrypted and opens only with its password. Everyone else gets the demo trip – which also serves as a template for the data format (`src/demo/data.js`).

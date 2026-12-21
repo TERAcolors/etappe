@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `build.py` works without password or private trip data
 - Screenshots in the README
 - Import places via link (`#import=…`, created with `tools/import-link.py`): adds them to your own places, nothing is sent to a server
-- Optional sync between two phones via a private GitHub Gist, end-to-end encrypted with the app password; newer changes win, the other state is kept as a restorable backup
+- Shared trip: several phones and an assistant such as Claude work on the same trip through a small Supabase server (`server/schema.sql`), with offline use and undo; replaces the sync via GitHub Gist
 
 ## [0.1.0] – 2026-12-21
 

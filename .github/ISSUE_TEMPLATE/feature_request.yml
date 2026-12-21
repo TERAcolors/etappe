@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an idea that would make road trips easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve on the road?
+      description: Tell us about the situation – the more real, the better.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+  - type: dropdown
+    id: vehicle
+    attributes:
+      label: How do you travel?
+      multiple: true
+      options: [Camper van, Motorhome, Motorcycle, Car with tent, Other]

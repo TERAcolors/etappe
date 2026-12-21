@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to etappe are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] – 2026-12-21
+
+First public release.
+
+### Added
+
+- Trip planning as a sequence of daily stages with distance and driving time
+- Short travel guide for each stage
+- Overnight spots, fresh water and disposal points along the route
+- Ferries as fixed points in the plan
+- Re-planning of the remaining stages when a stage doesn't work out, keeping fixed points in place
+- Installable PWA that works fully offline
+- Backup and restore of trip data
+- Encrypted embedding of trip data in the public build
+- Unit tests for the planning core and automated test runs on GitHub
+- Project documentation: README, contribution guide, code of conduct, security policy
+- AGPL-3.0 licence
+
+[Unreleased]: https://github.com/TERAcolors/etappe/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/TERAcolors/etappe/releases/tag/v0.1.0

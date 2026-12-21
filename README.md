@@ -1,5 +1,12 @@
 # etappe – the open-source road trip planner
 
+[![Tests](https://github.com/TERAcolors/etappe/actions/workflows/test.yml/badge.svg)](https://github.com/TERAcolors/etappe/actions/workflows/test.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![PWA](https://img.shields.io/badge/PWA-offline--first-5a0fc8.svg)](https://teracolors.github.io/etappe/)
+[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+**Live app:** [teracolors.github.io/etappe](https://teracolors.github.io/etappe/) · **Status:** early development · a public demo mode is coming next
+
 > **Plan the whole trip – every stage, every place to sleep, every sight along the way. Works offline. Re-plans itself when the day doesn't go to plan.**
 
 ## What is etappe?
@@ -93,6 +100,7 @@ In the long run, etappe should become what OpenStreetMap is for maps: a shared, 
 - `src/ui.js` – user interface
 - `src/template.html` – HTML template
 - `src/build.py` – build script that assembles the app
+- `test/` – unit tests for the planning core (`npm test`)
 
 ## How Claude helps build etappe
 
@@ -106,6 +114,8 @@ etappe is open to contributions of every kind:
 - **Developers:** pick up an issue labelled *good first issue*
 - **Data contributors:** help improve open data for campsites, water and disposal points in OpenStreetMap
 - **Translators:** help bring etappe to more languages
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and please follow our [Code of Conduct](CODE_OF_CONDUCT.md). Security issues go privately to etappe@teracolors.de – see [SECURITY.md](SECURITY.md).
 
 ## License
 

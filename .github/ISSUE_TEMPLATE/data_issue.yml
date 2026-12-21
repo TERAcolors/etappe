@@ -1,0 +1,28 @@
+name: Place or data issue
+description: A campsite, water point, disposal station or sight is wrong, closed or missing
+labels: [data]
+body:
+  - type: markdown
+    attributes:
+      value: If the place comes from OpenStreetMap, fixing it there helps every traveller – see https://www.openstreetmap.org/fixthemap
+  - type: input
+    id: place
+    attributes:
+      label: Place name
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type of place
+      options: [Campsite / stopover, Fresh water, Disposal station, Fuel / charging, Sight, Ferry, Other]
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What's wrong?
+      options: [Closed permanently, Closed seasonally, Wrong location, Wrong details, Missing place]
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What did you find on site? A link to a map or website helps.

@@ -399,7 +399,7 @@ function load() {
   ["trip", "ferry", "sightNote", "dayCfg", "photos", "active"].forEach(k => { if (!ST[k] || typeof ST[k] !== "object") ST[k] = {}; });
   ["fixpts", "ownSights", "own", "osm"].forEach(k => { if (!Array.isArray(ST[k])) ST[k] = []; });
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } syncTouch(); }
 load();
 
 // ===== Reise (Start, Ziel, Fähre) anwenden =====
@@ -1211,8 +1211,8 @@ function renderMore() {
   $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
   <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
   <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
-  <div class="sec">Daten</div><div class="list">${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
-  $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  <div class="sec">Daten</div><div class="list">${row({ ic: "lock", icc: syOn() ? "y" : "", t: "Mit zweitem Handy teilen", s: syOn() ? (SY.err ? "Problem beim Abgleich" : "Verbunden · " + syTime(SY.lastOk)) : "Aus – verschlüsselter Abgleich über GitHub", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
+  $("#mSync").onclick = syncSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
   $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
   $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
   $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
@@ -1337,6 +1337,147 @@ function renderPack() {
   });
   $("#pkReset").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { ST.pack.forEach(x => x.done = false); save(); renderPack(); } else { b.dataset.sure = 1; b.textContent = "Wirklich alle Haken entfernen?"; } };
 }
+
+// ===== Abgleich zwischen Handys (GitHub Gist, Ende-zu-Ende verschlüsselt) =====
+// Geteilt werden nur die Planungsdaten (wie bei der Sicherung). Verschlüsselt wird mit dem App-Passwort,
+// GitHub sieht nur unlesbaren Text. Ohne Einrichtung passiert hier nichts.
+var SY = null, syApplying = false, syTimer = null, syBusy = false;
+const SYNC_KEY = "etappe_sync", SYNC_PREV = "etappe_sync_prev", SYNC_FILE = "etappe-sync.json";
+const SYNC_FIELDS = ["fixed", "must", "active", "own", "settings", "trip", "ferry", "fixpts", "ownSights", "sightNote", "dayCfg", "pack"];
+function sySave() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(SY)); } catch (e) { } }
+function syOn() { return !!(SY && SY.token && SY.gist); }
+function sySubset() { const o = {}; SYNC_FIELDS.forEach(k => { if (ST[k] !== undefined) o[k] = ST[k]; }); return o; }
+function syncTouch() {
+  if (!SY || syApplying) return;
+  const h = JSON.stringify(sySubset());
+  if (h === SY.hash) return;
+  SY.hash = h; SY.localT = Date.now(); SY.dirty = true; sySave();
+  if (syOn()) { clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(), 4000); }
+}
+const syB64e = buf => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const syB64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function syKey(salt, use) {
+  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(localStorage.getItem("etappe_pw") || ""), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, [use]);
+}
+async function syEnc(obj) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await syKey(salt, "encrypt"), new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({ v: 1, s: syB64e(salt), iv: syB64e(iv), c: syB64e(c) });
+}
+async function syDec(txt) {
+  const e = JSON.parse(txt);
+  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: syB64d(e.iv) }, await syKey(syB64d(e.s), "decrypt"), syB64d(e.c));
+  return JSON.parse(new TextDecoder().decode(p));
+}
+async function syApi(method, path, body, token) {
+  const r = await fetch("https://api.github.com" + path, { method, cache: "no-store", headers: { Authorization: "Bearer " + (token || SY.token), Accept: "application/vnd.github+json" }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(r.status === 401 ? "Zugangsschlüssel ungültig oder abgelaufen" : r.status === 404 ? "Freigabe nicht gefunden" : r.status === 403 ? "GitHub verweigert den Zugriff (Rechte des Schlüssels prüfen)" : "GitHub-Fehler " + r.status);
+  return r.json();
+}
+async function syRemote() {
+  const g = await syApi("GET", "/gists/" + SY.gist);
+  const f = g.files && g.files[SYNC_FILE];
+  if (!f) return null;
+  let txt = f.content;
+  if (f.truncated && f.raw_url) txt = await (await fetch(f.raw_url, { cache: "no-store" })).text();
+  try { return await syDec(txt); } catch (e) { throw new Error("Daten passen nicht zum App-Passwort"); }
+}
+function syKeepPrev(data) { try { localStorage.setItem(SYNC_PREV, JSON.stringify({ t: Date.now(), data })); } catch (e) { } }
+function syApply(remote) {
+  syKeepPrev(sySubset());
+  syApplying = true;
+  try { Object.assign(ST, remote.data); save(); load(); rebuild(); render(); } finally { syApplying = false; }
+  SY.hash = JSON.stringify(sySubset()); SY.seenT = remote.t; SY.localT = remote.t; SY.dirty = false;
+}
+async function syPush() {
+  const t = SY.localT || Date.now();
+  const content = await syEnc({ t, dev: SY.dev, data: sySubset() });
+  await syApi("PATCH", "/gists/" + SY.gist, { files: { [SYNC_FILE]: { content } } });
+  SY.seenT = t; if (SY.localT === t) SY.dirty = false;
+}
+async function syncNow(manual) {
+  if (!syOn() || syBusy) return;
+  if (!navigator.onLine) { if (manual) toast("Offline – wird abgeglichen, sobald wieder Netz da ist."); return; }
+  syBusy = true;
+  try {
+    const remote = await syRemote();
+    const fresh = remote && remote.t > (SY.seenT || 0) && remote.dev !== SY.dev;
+    const sheetOpen = $("#sheet").classList.contains("on");
+    if (fresh && !(SY.dirty && SY.localT > remote.t)) {
+      if (sheetOpen && !manual) { syBusy = false; return; } // nicht mitten in einer Eingabe umbauen
+      syApply(remote); toast("Neuer Stand vom anderen Handy übernommen.");
+    } else if (SY.dirty || !remote) {
+      if (fresh && remote) syKeepPrev(remote.data); // beide haben geändert: der neuere Stand gewinnt, der ältere bleibt als Sicherung
+      await syPush();
+      if (manual) toast("Abgeglichen.");
+    } else if (manual) toast("Alles aktuell.");
+    SY.lastOk = Date.now(); SY.err = "";
+  } catch (e) { SY.err = e.message; if (manual) toast("Abgleich: " + e.message); }
+  syBusy = false; sySave();
+  if (SY.dirty && !SY.err) { clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(), 4000); }
+}
+async function syPairCode() { return "ETAPPE1:" + btoa(await syEnc({ gist: SY.gist, token: SY.token })); }
+function syTime(t) { return t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie"; }
+function syncSheet() {
+  let prev = null; try { prev = JSON.parse(localStorage.getItem(SYNC_PREV) || "null"); } catch (e) { }
+  const intro = `<p class="note" style="margin-top:0">Teilt Umplanungen, Fixpunkte, eigene Plätze, Notizen und Packliste mit einem zweiten Handy. Vor dem Hochladen wird alles mit eurem App-Passwort verschlüsselt – GitHub sieht nur unlesbaren Text. Beide Handys brauchen dasselbe App-Passwort.</p>`;
+  const html = syOn()
+    ? `<div class="card">${intro}<p><b>Verbunden</b> · zuletzt abgeglichen ${esc(syTime(SY.lastOk))}${SY.dirty ? " · Änderungen warten auf Netz" : ""}</p>${SY.err ? `<p style="color:var(--warn)">${esc(SY.err)}</p>` : ""}
+      <div class="btns"><button class="btn w" id="syNow">Jetzt abgleichen</button><button class="btn w" id="syCode">Code für zweites Handy</button></div>
+      <textarea id="syOut" rows="3" style="margin-top:10px;display:none" readonly aria-label="Kopplungscode"></textarea>
+      ${prev ? `<div class="btns"><button class="btn w" id="syPrev">Stand von ${esc(syTime(prev.t))} wiederherstellen</button></div>` : ""}
+      <div class="btns"><button class="btn w" id="syOff">Abgleich beenden</button></div></div>`
+    : `<div class="card">${intro}
+      <h4 style="margin:16px 0 4px">Erstes Handy</h4><p class="note" style="margin:0 0 8px">GitHub-Zugangsschlüssel (Classic Token, nur Recht „gist“) einfügen:</p>
+      <input type="text" id="syTok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…" aria-label="GitHub-Zugangsschlüssel">
+      <div class="btns"><button class="btn w" id="syNew">Freigabe anlegen</button></div>
+      <h4 style="margin:20px 0 4px">Zweites Handy</h4><p class="note" style="margin:0 0 8px">Kopplungscode vom ersten Handy einfügen:</p>
+      <textarea id="syIn" rows="3" aria-label="Kopplungscode" placeholder="ETAPPE1:…"></textarea>
+      <div class="btns"><button class="btn w" id="syJoin">Verbinden</button></div></div>`;
+  openSheet("Mit zweitem Handy teilen", html, () => {
+    const busy = (b, t) => { b.disabled = true; b.textContent = t; };
+    if (syOn()) {
+      $("#syNow").onclick = async e => { busy(e.currentTarget, "Gleiche ab …"); await syncNow(true); syncSheet(); };
+      $("#syCode").onclick = async () => { const c = await syPairCode(), o = $("#syOut"); o.value = c; o.style.display = "block"; o.select(); try { await navigator.clipboard.writeText(c); toast("Code kopiert – auf dem zweiten Handy einfügen."); } catch (x) { toast("Code markiert – bitte kopieren."); } };
+      if (prev) $("#syPrev").onclick = () => { syKeepPrev(sySubset()); Object.assign(ST, prev.data); save(); load(); rebuild(); closeSheet(); render(); toast("Vorheriger Stand wiederhergestellt."); };
+      $("#syOff").onclick = e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich beenden?"; return; } delete SY.token; delete SY.gist; SY.err = ""; sySave(); closeSheet(); renderMore(); toast("Abgleich beendet. Die Daten bleiben auf diesem Handy."); };
+    } else {
+      $("#syNew").onclick = async e => {
+        const tok = $("#syTok").value.trim(); if (!tok) { toast("Erst den Zugangsschlüssel einfügen."); return; }
+        const b = e.currentTarget; busy(b, "Lege an …");
+        try {
+          const t = Date.now();
+          const g = await syApi("POST", "/gists", { description: "etappe – verschlüsselter Reise-Abgleich", public: false, files: { [SYNC_FILE]: { content: await syEnc({ t, dev: SY.dev, data: sySubset() }) } } }, tok);
+          Object.assign(SY, { token: tok, gist: g.id, seenT: t, localT: t, dirty: false, lastOk: Date.now(), err: "", hash: JSON.stringify(sySubset()) }); sySave();
+          renderMore(); syncSheet(); toast("Freigabe angelegt. Jetzt „Code für zweites Handy“ tippen.");
+        } catch (x) { toast(x.message); b.disabled = false; b.textContent = "Freigabe anlegen"; }
+      };
+      $("#syJoin").onclick = async e => {
+        const raw = $("#syIn").value.trim().replace(/\s+/g, "");
+        if (!raw.startsWith("ETAPPE1:")) { toast("Das ist kein etappe-Kopplungscode."); return; }
+        const b = e.currentTarget; busy(b, "Verbinde …");
+        try {
+          let c; try { c = await syDec(atob(raw.slice(8))); } catch (x) { throw new Error("Code passt nicht zum App-Passwort dieses Handys"); }
+          Object.assign(SY, { token: c.token, gist: c.gist, seenT: 0, localT: 0, dirty: false, err: "" }); sySave();
+          await syncNow(true);
+          if (SY.err) { const m = SY.err; delete SY.token; delete SY.gist; sySave(); throw new Error(m); }
+          closeSheet(); renderMore(); toast("Verbunden – ihr seht jetzt denselben Stand.");
+        } catch (x) { toast(x.message); b.disabled = false; b.textContent = "Verbinden"; }
+      };
+    }
+  });
+}
+(function syInit() {
+  try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}") || {}; } catch (e) { SY = {}; }
+  if (!SY.dev) SY.dev = Math.random().toString(36).slice(2, 10);
+  if (SY.hash == null) { SY.hash = JSON.stringify(sySubset()); SY.localT = 0; SY.dirty = false; }
+  sySave();
+  addEventListener("online", () => syncNow());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+  setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 60000);
+  setTimeout(() => syncNow(), 1500);
+})();
 
 // ===== Render =====
 function render(v) {

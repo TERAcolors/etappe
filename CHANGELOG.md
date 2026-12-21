@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Optional sync between two phones via a private GitHub Gist, end-to-end encrypted with the app password; newer changes win, the other state is kept as a restorable backup
+
 ## [0.1.0] – 2026-12-21
 
 First public release.

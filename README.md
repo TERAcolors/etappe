@@ -9,9 +9,9 @@
 
 | Map | Today | Re-plan |
 |---|---|---|
-| ![Schematic map with country outlines, the route, all stops and today’s stage highlighted](docs/screenshots/map.png) | ![Today view with the day’s stage and travel guide](docs/screenshots/today.png) | ![Re-planning: planned place, why it is out of reach, the alternative, and from when the plan fits again](docs/screenshots/replan.png) |
+| <img src="docs/screenshots/map.png" width="260" alt="Schematic map with country outlines, the route, all stops and today’s stage highlighted"> | <img src="docs/screenshots/today-view.png" width="260" alt="Today view with the day’s stage and travel guide"> | <img src="docs/screenshots/replan-view.png" width="260" alt="Re-planning: planned place, why it is out of reach, the alternative, and from when the plan fits again"> |
 | **Map in dark mode** | **Route** | **Places** |
-| ![The same map in dark mode](docs/screenshots/map-dark.png) | ![Route view with fixed points such as the ferry](docs/screenshots/route.png) | ![List of overnight spots, water and disposal points](docs/screenshots/places.png) |
+| <img src="docs/screenshots/map-dark.png" width="260" alt="The same map in dark mode"> | <img src="docs/screenshots/route-view.png" width="260" alt="Route view with fixed points such as the ferry"> | <img src="docs/screenshots/places-view.png" width="260" alt="List of overnight spots, water and disposal points"> |
 
 > **Plan the whole trip – every stage, every place to sleep, every sight along the way. Works offline. Re-plans itself when the day doesn't go to plan.**
 

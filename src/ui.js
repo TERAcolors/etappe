@@ -406,6 +406,18 @@ rebuild();
 function sightSub(a) { const d = sightDay(a); return [`Tag ${d.i + 1} · ${dShort(DAYS[d.i].d)}`, a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, a.cat].filter(Boolean).join(" · "); }
 
 // ===== Kopf + Etappenleiste =====
+// Kleine Flaggen als SVG (Emoji-Flaggen fehlen unter Windows). Kreuz: [Grund, Kreuz, inneres Kreuz], Streifen: h/v + Farben
+const FLAG = { DK: ["x", "#c8102e", "#fff"], SE: ["x", "#006aa7", "#fecc02"], FI: ["x", "#fff", "#003580"], NO: ["x", "#ba0c2f", "#fff", "#00205b"], IS: ["x", "#02529c", "#fff", "#dc1e35"], DE: ["h", "#111", "#d00", "#ffce00"], AT: ["h", "#c8102e", "#fff", "#c8102e"], NL: ["h", "#ae1c28", "#fff", "#21468b"], LU: ["h", "#ed2939", "#fff", "#00a1de"], HU: ["h", "#ce2939", "#fff", "#477050"], EE: ["h", "#0072ce", "#111", "#fff"], LT: ["h", "#fdb913", "#006a44", "#c1272d"], LV: ["h", "#9e3039", "#fff", "#9e3039"], PL: ["h", "#fff", "#dc143c"], ES: ["h", "#aa151b", "#f1bf00", "#aa151b"], FR: ["v", "#002395", "#fff", "#ed2939"], IT: ["v", "#009246", "#fff", "#ce2b37"], BE: ["v", "#111", "#fae042", "#ed2939"], IE: ["v", "#169b62", "#fff", "#ff883e"] };
+const CNAME = { DK: "Dänemark", SE: "Schweden", FI: "Finnland", NO: "Norwegen", IS: "Island", DE: "Deutschland", AT: "Österreich", NL: "Niederlande", LU: "Luxemburg", HU: "Ungarn", EE: "Estland", LT: "Litauen", LV: "Lettland", PL: "Polen", ES: "Spanien", FR: "Frankreich", IT: "Italien", BE: "Belgien", IE: "Irland" };
+function flag(c) {
+  const F = FLAG[c]; if (!F) return ""; const [k, ...C] = F, n = C.length;
+  const g = k === "x" ? `<rect width="16" height="11" fill="${C[0]}"/><path d="M5.5 0v11M0 5.5h16" stroke="${C[1]}" stroke-width="${C[2] ? 3.4 : 2.6}"/>${C[2] ? `<path d="M5.5 0v11M0 5.5h16" stroke="${C[2]}" stroke-width="1.6"/>` : ""}` : C.map((f, i) => k === "h" ? `<rect y="${11 * i / n}" width="16" height="${11 / n + .1}" fill="${f}"/>` : `<rect x="${16 * i / n}" width="${16 / n + .1}" height="11" fill="${f}"/>`).join("");
+  return `<svg class="fl" viewBox="0 0 16 11" role="img" aria-label="${CNAME[c]}">${g}</svg>`;
+}
+// Land eines Punkts: eigene Angabe des Platzes, sonst die des nächsten bekannten Platzes
+const CPTS = SPOTS.filter(s => s.c && s.lat).map(s => ({ lat: s.lat, lon: s.lon, c: s.c }));
+const landAt = (la, lo) => { let b = null, m = 250; CPTS.forEach(p => { const d = hav([la, lo], [p.lat, p.lon]); if (d < m) { m = d; b = p.c; } }); return b; };
+const landOf = s => s ? (s.t !== "home" && s.c) || landAt(s.lat, s.lon) : null;
 function renderHead() {
   const i = curDayIdx(), D = DAYS[i], t = todayIso();
   const before = t < DAYS[0].d ? Math.round((new Date(DAYS[0].d) - new Date(t)) / 864e5) : 0;
@@ -414,22 +426,22 @@ function renderHead() {
   $("#net").textContent = navigator.onLine ? "online" : "offline"; $("#net").classList.toggle("off", !navigator.onLine);
   const fx = new Set(fixList().filter(f => f.type !== "info").map(f => f.i));
   const pre = t < DAYS[0].d;
-  let h = `<button class="stop done" data-goday="-1" role="listitem" aria-label="Start ${esc(SHORT.muc)} – Start und Zeit einstellen"><span class="dot"></span><b>${esc(SHORT.muc)}</b><span>Start</span></button>`;
+  let h = `<button class="stop done" data-goday="-1" role="listitem" aria-label="Start ${esc(SHORT.muc)} – Start und Zeit einstellen"><span class="dot"></span><b>${flag(landAt(+T().startLat, +T().startLon))}${esc(SHORT.muc)}</b><span>Start</span></button>`;
   DAYS.forEach((d, k) => {
     const cls = k < i ? "done" : k === i ? "cur" : "";
     const ic = d.ferry || (d.sea && d.lim == null) ? icon("ferry") : k === lastI() ? icon("home") : fx.has(k) ? icon("lock") : "";
     const pk = planDay(k).km, kmTxt = d.sea && d.lim == null ? "Fähre" : Math.round(pk) + " km";
-    h += `<button class="stop ${cls}${ic ? " sym" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
+    h += `<button class="stop ${cls}${ic ? " sym" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${d.seaMid ? "" : flag(landOf(planDay(k).spot))}${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
   });
   const st = $("#stops"); st.innerHTML = h;
   st.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { const k = +b.dataset.goday; if (k < 0) { tripSheet(); return; } ST.dayOv = k === dayIndex(todayIso()) ? null : DAYS[k].d; save(); render("today"); });
-  const cur = st.querySelector(".stop.cur"); if (cur) st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.clientWidth / 2;
+  const cur = st.querySelector(".stop.cur"); if (pre && ST.dayOv == null) st.scrollLeft = 0; else if (cur) st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.clientWidth / 2;
 }
 
 // ===== Tabs =====
 const TABS = [["today", "Heute", "sun"], ["route", "Route", "route"], ["sos", "Umplanen", "sos"], ["spots", "Plätze", "pin"], ["more", "Mehr", "more"]];
 $("#tabs").innerHTML = TABS.map(([v, t, ic]) => `<button data-v="${v}"${v === "sos" ? ' class="sos"' : ""}>${icon(ic)}<span>${t}</span></button>`).join("");
-$$("#tabs button").forEach(b => b.onclick = () => render(b.dataset.v));
+$$("#tabs button").forEach(b => b.onclick = () => { if (b.dataset.v === "today") ST.dayOv = null; render(b.dataset.v); }); // „Heute“ führt immer zum aktuellen Tag, vor der Reise zur Abfahrt
 
 // ===== Heute =====
 function legSvc(fromAl, toAl) { const seen = new Set(); return PLACED.filter(x => x.svc && (x.svc.w === 1 || x.svc.g === 1 || x.svc.k === 1) && x.al >= fromAl - 2 && x.al <= toAl + 2 && x.off <= ST.settings.maxOff && !seen.has(x.id) && seen.add(x.id)).sort((p, q) => p.al - q.al); }
@@ -593,7 +605,7 @@ function renderRoute() {
     const P = planDay(i), s = P.spot, p = phaseOf(i); const sh = s && s.sh === true; gap = sh ? 0 : gap + 1;
     if (p !== ph) { if (open) h += `</div>`; h += `<div class="phase">${esc(p)}</div><div class="list">`; ph = p; open = true; }
     const bud = dayBudget(i, ST.settings), over = !D.seaMid && P.km > bud + 5 && !(D.sea && D.lim == null);
-    const flags = [D.sea && D.lim == null ? "auf See" : km(P.km), over ? `über Limit (${bud} km)` : "", dayTimes(i), D.work ? D.work + " h Arbeit" : "", sh ? "Dusche" : gap >= 2 && !D.sea ? `${gap} Tage ohne Dusche` : "", P.changed ? "geändert" : P.auto ? "neu verteilt" : "", ST.dayCfg[D.d] ? "eigene Einstellung" : ""].filter(Boolean).join(" · ");
+    const flags = [D.sea && D.lim == null ? "auf See" : km(P.km), over ? `über Limit (${bud} km)` : "", dayTimes(i), D.work ? D.work + " h Arbeit" : "", sh ? "Dusche" : gap >= 2 && !D.sea ? `${gap} Tage ohne Dusche` : "", P.changed ? (!D.sea && D.to && P.spot && P.spot.id !== D.to ? `geändert, statt ${esc(SHORT[D.to] || nm(D.to))}` : "geändert") : P.auto ? "neu verteilt" : "", ST.dayCfg[D.d] ? "eigene Einstellung" : ""].filter(Boolean).join(" · ");
     h += row({ ic: D.ferry || (D.sea && D.lim == null) ? "ferry" : i === lastI() ? "home" : "bed", icc: isFixDay(i) ? "y" : "", t: `${esc(fmtDate(D.d))} · ${esc(shortName(i))}`, s: `${esc(s ? s.n : "")}<br>${esc(flags)}`, attr: `data-day="${i}"` });
   });
   if (open) h += `</div>`;
@@ -867,18 +879,39 @@ function startReplan(s) {
   SOS.sel = SOS.variants[0].r.ok || !SOS.variants[1].r.ok ? 0 : 1;
   replanSheet();
 }
+// Gegenüberstellung: was war geplant, warum geht es nicht, wohin stattdessen, und ab wann passt wieder alles
+function compareHtml(r, chg) {
+  const i0 = SOS.start.day, s0 = SOS.start.spot, P0 = planDay(i0), D0 = DAYS[i0], n = r.days.length, now = D0.d === todayIso();
+  const today0 = P0.spot && P0.spot.id !== s0.id, isChg = d => d.spot.id !== d.orig, bad = d => isChg(d) || d.over;
+  let tail = n; while (tail > 0 && !bad(r.days[tail - 1])) tail--; // ab hier läuft alles wie geplant
+  const back = tail < n ? r.days[tail] : null, more = r.days.filter(isChg).length;
+  const seg = [today0 ? "a" : "g", ...r.days.map(d => d.over ? "r" : isChg(d) ? "a" : "g")];
+  const lead = !n ? `Ihr kommt dann einen Tag später an, am ${fmtDate(addDays(D0.d, 1))} (noch ca. ${Math.round(ROUTE_C.total - s0.al)} km).`
+    : `${today0 ? `${now ? "Heute" : "Am " + fmtDate(D0.d)}${more ? ` und an ${more === 1 ? "einem weiteren Tag" : more + " weiteren Tagen"}` : ""} ein Ausweichplatz` : more ? `An ${more === 1 ? "einem Tag" : more + " Tagen"} ein Ausweichplatz` : "Es bleibt beim Plan"}${back ? `, ab ${fmtDate(back.d)} passt wieder alles.` : tail && !r.days[n - 1].over ? "." : ". Ganz geht es noch nicht auf."}`;
+  let h = `<div class="card cmpsum"><b>${lead}</b>${n ? `<div class="cmpbar" aria-hidden="true">${seg.map(c => `<i class="${c}"></i>`).join("")}</div><div class="cmpleg"><span>${dShort(D0.d)}</span><span><i class="a"></i>Ausweichplatz</span><span><i class="g"></i>wie geplant</span>${seg.includes("r") ? '<span><i class="r"></i>zu weit</span>' : ""}<span>${dShort(r.days[n - 1].d)}</span></div>` : ""}</div>`;
+  const change = (date, was, why, s, sub, right) => `<div class="cmp a"><div class="cmpd">${esc(date)}</div><div class="was"><span class="k">Geplant</span><del>${esc(was)}</del><span class="why">${esc(why)}</span></div><div class="neu"><span class="k">Stattdessen</span><b>${flag(landOf(s))}${esc(s.n)}</b><span class="st">${esc(sub)}</span>${right ? `<span class="st">${esc(right)}</span>` : ""}</div></div>`;
+  const sub = (s, d) => [typeName[s.t], winName[s.win], s.sh === true ? "Dusche" : d && d.noShower ? "wieder keine Dusche" : ""].filter(Boolean).join(" · ");
+  if (today0) { const gap = Math.round(P0.spot.al - s0.al); h += change(`${now ? "Heute, " : ""}${fmtDate(D0.d)}`, P0.spot.n, gap > 3 ? `nicht erreicht, es fehlen ${gap} km` : gap < -3 ? `ihr fahrt ${-gap} km weiter als geplant` : "ihr übernachtet woanders, gleiche Strecke", s0, sub(s0)); }
+  const ok = d => { const was = Math.round(planDay(d.i).km), diff = Math.abs(d.km - was) > 10; return `<div class="cmp ${d.over ? "r" : "g"}"><span class="tick">${d.over ? "!" : "✓"}</span><span class="tx"><span class="st">${esc(fmtDate(d.d))}</span><b>${flag(landOf(d.spot))}${esc(d.spot.n)}</b><span class="st">${d.over ? "wie geplant, aber zu weit für einen Tag" : diff ? `wie geplant, aber ${d.km > was ? "längere" : "kürzere"} Fahrt: ${d.km} statt ${was} km` : "wie geplant"}</span></span><span class="rt">${km(d.km)}<br>${hrs(d.hrs)}</span></div>`; };
+  r.days.forEach((d, k) => {
+    if (k === tail) h += `<div class="cmpok">✓ Ab ${esc(fmtDate(d.d))} passt wieder alles</div>`;
+    if (!isChg(d)) { h += ok(d); return; }
+    const o = planDay(d.i).spot, need = o ? Math.round(Math.abs(o.al - d.from) + (o.off || 0)) : 0, lim = Math.round(Math.max(d.budget, (SOS.plan.km[d.i] || 0) + 30));
+    const why = !o ? "" : o.al < d.from - 5 ? "liegt dann schon hinter euch" : need > lim + 5 ? `nicht erreichbar: ${need} km, das sind ${need - lim} km zu viel (Limit ${lim})` : `wäre erreichbar (${need} km), so verteilen sich die Tage aber besser`;
+    h += change(fmtDate(d.d), o ? o.n : "–", why, d.spot, sub(d.spot, d), `${km(d.km)} · ${hrs(d.hrs)}${d.over ? " · über dem Limit" : ""}`);
+  });
+  return h;
+}
 function replanSheet() {
   const V = SOS.variants, v = V[SOS.sel], s0 = SOS.start.spot;
   const fx = fixList().filter(f => f.i > SOS.start.day && f.type !== "info").map(f => SHORT[f.id] || nm(f.id));
-  let h = `<p class="note" style="margin:0 4px 10px">Heute (${fmtDate(DAYS[SOS.start.day].d)}) bei <b>${esc(s0.n)}</b>. Fest bleiben: ${esc(fx.join(", ") || "–")}.</p>
+  let h = `<p class="note" style="margin:0 4px 10px">Übernachtung am ${fmtDate(DAYS[SOS.start.day].d)}: <b>${esc(s0.n)}</b>. Fest bleiben: ${esc(fx.join(", ") || "–")}.</p>
   <div class="seg" id="varSeg">${V.map((x, k) => `<button data-var="${k}" class="${k === SOS.sel ? "on" : ""}">${x.name}${x.r.ok ? "" : " (!)"}</button>`).join("")}</div>
   <p class="note" style="margin:6px 4px 0">${SOS.sel === 1 ? "Verteilt die Fahrstrecke gleichmäßig auf die Tage bis zum nächsten Fixpunkt." : "Holt den Rückstand so schnell wie möglich auf und nimmt dann wieder die bisherigen Plätze."}</p>`;
   if (SOS.lost) h += `<div class="warn">${esc(SOS.lost.title)} ist an diesem Tag ein Fixpunkt und fällt damit aus. Denkt an eine mögliche Reservierung.</div>`;
   const chg = v.r.days.filter(d => d.spot.id !== d.orig).length;
-  h += `<p class="note" style="margin:6px 4px 0"><b>${v.r.days.length ? chg ? `${chg} ${chg === 1 ? "Tag ändert" : "Tage ändern"} sich, ${v.r.days.length - chg} bleiben.` : "Alle Tage danach bleiben wie geplant." : `Ihr kommt dann einen Tag später an, am ${fmtDate(addDays(DAYS[SOS.start.day].d, 1))} (noch ca. ${Math.round(ROUTE_C.total - s0.al)} km).`}</b></p>`;
-  h += v.r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join("");
-  if (!v.r.ok) h += `<p class="note">So geht es noch nicht ganz auf. Ihr könnt es trotzdem übernehmen und an dem Tag mehr km fahren, einen weiter vorne liegenden Platz wählen oder einen Fixpunkt lösen.</p>`;
-  h += `<div class="list" style="margin-top:12px">${v.r.days.map(d => { const s = d.spot; return row({ ic: DAYS[d.i].ferry || (DAYS[d.i].sea && DAYS[d.i].lim == null) ? "ferry" : "bed", icc: s.id === d.orig ? "" : "y", t: `${esc(fmtDate(d.d))} · ${esc(s.n)}`, s: [s.id === d.orig ? "wie bisher" : "neu", winName[s.win], s.sh === true ? "Dusche" : d.noShower ? "wieder keine Dusche" : "", d.sights.length ? "unterwegs: " + d.sights.join(", ") : ""].filter(Boolean).map(esc).join(" · "), r: `${km(d.km)}<br>${hrs(d.hrs)}`, noChev: true }); }).join("")}</div>
+  h += compareHtml(v.r, chg);
+  h += `
   <div class="btns"><button class="btn p w" id="accept">${v.r.ok ? "So übernehmen" : "Trotzdem übernehmen"}</button></div>`;
   openSheet("Neu verteilt bis zum Ziel", h, () => {
     $$("[data-var]").forEach(b => b.onclick = () => { SOS.sel = +b.dataset.var; replanSheet(); });

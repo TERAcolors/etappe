@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The re-plan proposal compares planned and new places, says why a place is out of reach, and marks from when the original plan fits again
+- Small country flags in front of the stops
+- “Today” always jumps to the current day, or to the departure before the trip starts
 - Re-planning looks at the whole stretch to the next fixed point instead of day by day, prefers the existing plan and only changes the days it has to
 - The re-plan screen always offers something: places ahead, further ahead, a bit back, or staying where you are; it can also extend the trip when you don't make it home
 - Arrival times, and the ferry arrival day shows the actual destination for the night

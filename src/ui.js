@@ -98,28 +98,33 @@ function makeDays() {
   }
   if (t.startTime && !out[0].dep) out[0].dep = t.startTime;
   if (t.endTime && !out[out.length - 1].arr) out[out.length - 1].arr = t.endTime;
-  out.forEach(D => { if (D.sea && !D.seaMid && D.lim == null && ((ST.fixpts || []).some(f => f.d === D.d) || ST.active[D.d])) D.lim = 200; if (D.sea && !D.seaMid && D.lim != null && !D.dep) D.dep = F.arrTime; });
+  out.forEach(D => { if (D.sea && !D.seaMid && D.lim == null && ((ST.fixpts || []).some(f => f.d === D.d) || ST.active[D.d])) { D.lim = 350; D.limAuto = true; } if (D.sea && !D.seaMid && D.lim != null && !D.dep) D.dep = F.arrTime; });
   (ST.fixpts || []).forEach(f => { const D = out.find(x => x.d === f.d); if (D && f.time && toMin(f.time) != null && (!D.arr || toMin(f.time) < toMin(D.arr))) D.arr = f.time; });
   DAYS.length = 0; DAYS.push(...out);
 }
-// Wo die Vorlage nicht mehr passt, verteilt die App die Etappen automatisch neu (bis zum Ziel)
-let AUTO = {}, AUTO_WARN = [], AUTO_FROM = -1;
+// Bekannte Ziele (Vorlage oder selbst gewählt) bleiben stehen. Neu geplant wird nur ein Tag, der kein Ziel hat
+// oder sein Ziel im Limit nicht mehr erreicht; danach geht es so bald wie möglich auf die bisherigen Plätze zurück.
+let AUTO = {}, AUTO_WARN = [];
+function planTargets(from) { const p = { orig: {}, km: {} }; for (let k = from; k < DAYS.length; k++) { const P = planDay(k); if (P.spot && !P.missing) p.orig[k] = P.spot.id; const B = BASE_DAYS.find(x => x.d === DAYS[k].d && P.spot && x.to === P.spot.id); if (B && B.km && !ownLimit(DAYS[k])) p.km[k] = B.km; } return p; }
+const ownLimit = D => { const c = ST.dayCfg[D.d] || {}; return c.lim != null || !!(D.dep && D.arr); };
+function holdPoints() { const H = anchorsNow(), has = new Set(H.map(a => a.i)); DAYS.forEach((D, i) => { if (ST.active[D.d] && !D.ferry && !D.seaMid && !has.has(i)) H.push({ i, id: ST.active[D.d].id, al: ST.active[D.d].al }); }); return H.sort((a, b) => a.i - b.i); }
 function autoPlan() {
-  AUTO = {}; AUTO_WARN = []; AUTO_FROM = -1;
-  let k = -1; const t = T();
+  AUTO = {}; AUTO_WARN = [];
+  const hold = holdPoints(), held = new Set(hold.map(a => a.i));
+  const must = allSights().filter(a => ST.must[a.id]).map(a => Object.assign({}, a, { alHint: sightDay(a).al }));
   DAYS.forEach((D, i) => {
-    const B = BASE_DAYS.find(x => x.d === D.d), c = ST.dayCfg[D.d] || {};
-    const ch = !B || B.to !== D.to || D.gen || (i === 0 && D.d !== BASE_DAYS[0].d) || c.lim != null || c.dep || c.arr || (i === 0 && t.startTime) || (i === DAYS.length - 1 && t.endTime) || ST.fixpts.some(f => f.d === D.d && f.time);
-    if (ch && k < 0) k = i;
+    if (held.has(i) || D.ferry || D.seaMid || (D.sea && D.lim == null) || i === DAYS.length - 1) return;
+    const P = planDay(i), pv = i > 0 ? planDay(i - 1).spot : null, al = pv ? pv.al : 0, bud = dayBudget(i, ST.settings), B = BASE_DAYS.find(x => x.d === D.d && x.to === D.to);
+    if (D.to && !D.gen && P.spot && !P.missing && P.spot.al >= al - 1 && (P.km <= bud + 5 || (!ownLimit(D) && B && P.km <= (B.km || 0) + 30))) return;
+    const r = replan(ROUTE_C, PLACED, { al, day: i - 1, spot: pv && pv.t !== "port" ? pv : null }, ST.settings, hold, must, "catch", null, planTargets(i)), d = r.days[0]; if (!d) return;
+    AUTO[D.d] = { id: d.spot.id, al: d.spot.al, spot: d.spot.gen || d.spot.own || String(d.spot.id).startsWith("osm") ? strip(d.spot) : undefined };
   });
-  if (k < 0) return;
-  AUTO_FROM = k;
-  const s0 = k > 0 ? planDay(k - 1).spot : null, start = { al: s0 ? s0.al : 0, day: k - 1 };
-  const must = allSights().filter(a => ST.must[a.id]).map(a => Object.assign({}, a, { alHint: sightDay(a).al })), anchors = anchorsNow();
-  let r = replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "catch", null);
-  if (!r.ok) { const r2 = replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "even", null); if (r2.ok || r2.warn.length < r.warn.length) r = r2; }
-  r.days.forEach(d => { if (d.spot.id === "stay") return; AUTO[DAYS[d.i].d] = { id: d.spot.id, km: d.km, spot: d.spot.gen || d.spot.own || String(d.spot.id).startsWith("osm") ? Object.assign({}, d.spot, { alts: undefined }) : undefined }; });
-  AUTO_WARN = r.warn;
+  DAYS.forEach((D, i) => {
+    const P = planDay(i), bud = dayBudget(i, ST.settings); if (!P.spot || D.ferry || D.seaMid || (D.sea && D.lim == null)) return;
+    const B = BASE_DAYS.find(x => x.d === D.d && x.to === P.spot.id);
+    if (P.spot.gen) AUTO_WARN.push(`${fmtDate(D.d)}: In Reichweite ist kein Platz bekannt.`);
+    else if (P.km > bud + 5 && !(!ownLimit(D) && !P.changed && B && P.km <= (B.km || 0) + 30)) AUTO_WARN.push(`${fmtDate(D.d)}: ${Math.round(P.km)} km bis ${shortName(i)}, das Limit sind ${bud} km.`);
+  });
 }
 function rebuild() {
   applyTrip(); makeDays();
@@ -242,7 +247,7 @@ function photoCard(p) { return p && p.t !== "home" && p.t !== "privat" ? `<div c
 async function fillPhotos(p) {
   const box = $("#phBox"); if (!box) return;
   const L = await loadPhotos(p); if (!document.body.contains(box)) return;
-  if (L == null) { box.innerHTML = `<p class="note" style="margin:0">${navigator.onLine ? "Fotos konnten gerade nicht geladen werden (in der Vorschau hier in Claude gesperrt)." : "Fotos brauchen Internet – oder vorher „Mehr → Offline-Daten laden“."}</p>`; return; }
+  if (L == null) { box.innerHTML = `<p class="note" style="margin:0">${navigator.onLine ? "Fotos konnten gerade nicht geladen werden." : "Fotos brauchen Internet – oder vorher „Mehr → Offline-Daten laden“."}</p>`; return; }
   if (!L.length) { box.innerHTML = `<p class="note" style="margin:0">Keine freien Fotos direkt von hier gefunden – unten in Google Maps schauen.</p>`; return; }
   box.innerHTML = L.map(x => `<a class="phi" href="${esc(x.page)}" target="_blank" rel="noopener"><img src="${esc(x.th)}" alt="Foto in der Nähe von ${esc(p.n)}" loading="lazy" onerror="this.parentNode.remove()"><span>${esc([x.by, x.lic].filter(Boolean).join(" · ") || "Wikimedia Commons")}${x.d > 1.5 ? ` · ${x.d.toFixed(1)} km entfernt` : ""}</span></a>`).join("") + `<p class="small note" style="margin:6px 0 0;flex-basis:100%">Freie Fotos von Wikimedia Commons aus der Umgebung – nicht immer genau dieser Platz.</p>`;
 }
@@ -317,16 +322,21 @@ document.addEventListener("click", e => {
 // ===== Etappen (aktueller Stand) =====
 const act = i => ST.active[DAYS[i].d];
 function planDay(i) {
-  const D = DAYS[i], u = ST.active[D.d], au = AUTO[D.d], a = u || au, id = a ? a.id : D.to;
+  const D = DAYS[i], u = D.ferry || D.seaMid ? null : ST.active[D.d], au = AUTO[D.d], a = u || au, id = a ? a.id : D.to;
   const pv = i === 0 ? null : planDay(i - 1);
   const prevAl = i === 0 ? 0 : (pv.spot ? pv.spot.al : 0);
-  let s = id ? pickPlaced(PLACED, id, prevAl) : null; if (!s && a && a.spot) s = a.spot; if (!s && id) s = spotById(id);
+  let s = !id ? null : a && a.al != null ? PLACED.filter(x => x.id === id).sort((x, y) => Math.abs(x.al - a.al) - Math.abs(y.al - a.al))[0] || null : pickPlaced(PLACED, id, prevAl); if (!s && a && a.spot) s = a.spot; if (!s && id) s = spotById(id);
   if (!s) return { D, spot: pv ? pv.spot : null, km: 0, changed: false, auto: false, missing: true };
   const base = BASE_DAYS.find(x => x.d === D.d && x.to === s.id);
   const al = s.al != null ? s.al : ROUTE_C.stopAlong[D.to];
-  return { D, spot: s, km: a && a.km != null ? a.km : (i === 0 && base && base.km != null ? base.km : Math.max(0, al - prevAl) + (s.off || 0)), changed: !!u, auto: !u && !!au };
+  return { D, spot: s, km: i === 0 && base && base.km != null ? base.km : Math.abs(al - prevAl) + (s.off || 0), changed: !!u, auto: !u && !!au };
 }
 const guideFor = i => { const D = DAYS[i], P = planDay(i), k = BASE_DAYS.findIndex(B => B.d === D.d && B.to === D.to && D.to); if (k >= 0 && GUIDE[k]) return GUIDE[k]; const j = BASE_DAYS.findIndex(B => P.spot && B.to === P.spot.id); return j >= 0 && GUIDE[j] ? GUIDE[j] : { sec: [] }; };
+// Standort gilt nur für den Tag, an dem er bestimmt wurde
+const posNow = i => { const p = ST.pos, t = p && new Date(p.ts); return p && p.d === DAYS[i].d && t.toDateString() === new Date().toDateString() ? p : null; };
+const legFrom = i => i > 0 && planDay(i - 1).spot ? planDay(i - 1).spot.al : 0;
+let DAY_SEEN = null;
+function freshDay() { const t = todayIso(); if (DAY_SEEN !== t) { DAY_SEEN = t; if (dayIndex(t) >= 0) ST.dayOv = null; } }
 function curDayIdx() {
   if (ST.dayOv != null) { const k = dayIndex(ST.dayOv); if (k >= 0) return k; }
   const t = todayIso(); const i = dayIndex(t);
@@ -335,6 +345,14 @@ function curDayIdx() {
 }
 const shortName = i => { const P = planDay(i); return (P.changed || P.auto || !DAYS[i].to) && P.spot ? (SHORT[P.spot.id] || (P.spot.t === "privat" && P.spot.n.length < 16 ? P.spot.n : shortOf(P.spot.n))) : (SHORT[DAYS[i].to] || DAYS[i].to); };
 const lastI = () => DAYS.length - 1;
+// Uhrzeiten zum Tag: Ankunft aus Abfahrt und Fahrzeit (mit 10 % Pausen) oder späteste Abfahrt
+const hhmm = m => { m = ((Math.round(m / 5) * 5) % 1440 + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+function dayTimes(i) {
+  const D = DAYS[i], P = planDay(i), need = P.km / ST.settings.speed * 66, a = toMin(D.dep), b = toMin(D.arr);
+  if (D.ferry || (D.sea && D.lim == null) || !P.km) return "";
+  if (a != null) return `ab ${D.dep}, Ankunft ca. ${hhmm(a + need)}${a + need >= 1440 ? " nachts" : ""}${b != null ? ` (gewünscht bis ${D.arr})` : ""}`;
+  return b != null ? `losfahren bis ca. ${hhmm(b - need)}, um ${D.arr} da` : "";
+}
 const shortOf = n => { const m = /[,(]\s*([A-ZÄÖÜÅ][\wäöüåÄÖÜÅ-]+)/.exec(n); const w = String(n).replace(/^(Wohnmobilstellplatz|Stellplatz|Ställplats|Parkplatz|Camping|Campingplatz|First Camp|Matkailukeskus|Lomakeskus|Kein recherchierter Platz)\s*/i, "").split(/[ ,–(-]/)[0]; return (m && m[1]) || w || n; };
 const nm = id => { const s = spotById(id); return s ? s.n : id; };
 
@@ -343,7 +361,7 @@ function fixList() {
   const L = [], t = T(), F = TRIP.ferry;
   DAYS.forEach((D, i) => {
     if (D.ferry) L.push({ key: "ferry", type: "ferry", i, id: D.to, title: F.name, sub: `${fmtDate(D.d)} · Abfahrt ${F.time} · Check-in ${F.checkin.split(" ")[0]}`, locked: true });
-    else if (D.sea && !D.seaMid) { const go = (D.lim != null && D.lim > 0) || ST.fixpts.some(f => f.d === D.d) || !!ST.active[D.d]; L.push({ key: "arr", type: go ? "info" : "arr", i, id: D.to, title: `Ankunft ${F.arrPort}`, sub: `${fmtDate(D.d)} · ca. ${F.arrTime} Uhr · ${go ? "danach weiterfahren (bis " + D.lim + " km)" : "danach " + nm(D.to)}`, locked: true }); }
+    else if (D.sea && !D.seaMid) { const go = (D.lim != null && D.lim > 0) || ST.fixpts.some(f => f.d === D.d) || !!ST.active[D.d]; L.push({ key: "arr", type: go ? "info" : "arr", i, id: D.to, title: `Ankunft der Fähre: ${F.arrPort}`, sub: `${fmtDate(D.d)} · ca. ${F.arrTime} Uhr · ${go ? "danach weiter nach " + shortName(i) : "danach " + nm(D.to)}`, locked: true }); }
   });
   ST.fixpts.forEach(f => { const i = dayIndex(f.d); if (i < 0) return; L.push({ key: f.id, type: "own", kind: f.kind || "res", i, id: f.spot, title: f.name, sub: `${fmtDate(f.d)}${f.time ? " · " + f.time + " Uhr" : ""} · ${nm(f.spot)}` }); });
   DAYS.forEach((D, i) => {
@@ -381,7 +399,7 @@ function renderHead() {
   let h = `<button class="stop done" data-goday="-1" role="listitem" aria-label="Start ${esc(SHORT.muc)} – Start und Zeit einstellen"><span class="dot"></span><b>${esc(SHORT.muc)}</b><span>Start</span></button>`;
   DAYS.forEach((d, k) => {
     const cls = k < i ? "done" : k === i ? "cur" : "";
-    const ic = d.ferry || d.sea ? icon("ferry") : k === lastI() ? icon("home") : fx.has(k) ? icon("lock") : "";
+    const ic = d.ferry || (d.sea && d.lim == null) ? icon("ferry") : k === lastI() ? icon("home") : fx.has(k) ? icon("lock") : "";
     const pk = planDay(k).km, kmTxt = d.sea && d.lim == null ? "Fähre" : Math.round(pk) + " km";
     h += `<button class="stop ${cls}${ic ? " sym" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
   });
@@ -407,24 +425,25 @@ function renderToday() {
   const prev = i > 0 ? planDay(i - 1).spot : null;
   const fromAl = prev ? prev.al : 0, toAl = s ? s.al : 0, F = TRIP.ferry;
   let h;
-  if (D.sea) {
+  const td = dayIndex(todayIso()), pre = td >= 0 && td !== i ? `<button class="btn" id="goNow" style="width:100%;margin-bottom:10px">Ihr schaut auf Tag ${i + 1}. Zurück zu heute</button>` : "";
+  if (D.sea && D.lim == null) {
     h = `<div class="card hero"><div class="k">Auf See · ${esc(F.name)}</div><h2>Ankunft ${esc(F.arrPort)} ca. ${esc(F.arrTime)} Uhr</h2>
      <p class="note" style="margin:6px 0 0">Danach: ${esc(s ? s.n : "")}</p>${s ? chipsFor(s).replace('class="chips"', 'class="chips" style="margin-top:6px"') : ""}${navBtns(s)}
      <div class="btns"><button class="btn w" data-spot="${esc(s ? s.id : "")}" data-al="${toAl}">${icon("info")} Platz, Fotos, Satellit</button></div></div>`;
   } else {
-    h = `<div class="card hero"><div class="k">Ziel heute · von ${esc(prev ? (SHORT[prev.id] || prev.n) : SHORT.muc)}</div><h2>${esc(s ? s.n : D.to)}</h2>
+    h = `<div class="card hero"><div class="k">${D.sea ? `Nach der Fähre · von ${esc(F.arrPort)}` : `Ziel heute · von ${esc(i > 0 ? shortName(i - 1) : SHORT.muc)}`}</div><h2>${esc(s ? s.n : D.to)}</h2>
      <div class="kpis"><div><b>${km(P.km)}</b><span>Fahrt</span></div><div><b>${hrs(P.km / ST.settings.speed)}</b><span>bei ${ST.settings.speed} km/h</span></div>${D.work ? `<div><b>${D.work} h</b><span>Arbeit</span></div>` : ""}</div>
      <div class="chips">${isFixDay(i) ? `<span class="chip c-fix">Fixpunkt</span>` : ""}${P.changed ? `<span class="chip c-teil">umgeplant</span>` : ""}${G.light ? `<span class="chip">${esc(G.light)}</span>` : ""}</div>
      ${s ? chipsFor(s).replace('class="chips"', 'class="chips" style="margin-top:6px"') : ""}
-     ${s && s.warn ? `<div class="warn">${esc(s.warn)}</div>` : ""}${D.ferry ? ferryBox() : ""}
+     ${dayTimes(i) ? `<p class="note" style="margin:8px 0 0">${esc(dayTimes(i))}</p>` : ""}${s && s.warn ? `<div class="warn">${esc(s.warn)}</div>` : ""}${D.ferry ? ferryBox() : D.sea ? `<div class="warn">Vorher: Ankunft der Fähre in ${esc(F.arrPort)} ca. ${esc(F.arrTime)} Uhr.</div>` : ""}
      ${navBtns(s)}
      <div class="btns"><button class="btn w" data-spot="${esc(s ? s.id : "")}" data-al="${toAl}">${icon("info")} Platz, Fotos, Satellit</button></div></div>
      <button class="btn p" id="goSos" style="width:100%;margin-bottom:4px">${icon("sos")} Ziel heute nicht erreichbar?</button>`;
   }
-  h += `<div class="sec">Reiseführer</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
+  h += `<div class="sec">Reiseführer${P.spot && D.to && P.spot.id !== D.to ? ` · ursprüngliche Etappe nach ${esc(SHORT[D.to] || nm(D.to))}` : ""}</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
   const sg = sightsBetween(fromAl, toAl);
   if (sg.length) h += `<div class="sec">Unterwegs ansehen</div><div class="list">${sg.map(a => row({ ic: "star", icc: ST.must[a.id] ? "y" : "", t: esc(a.n), s: esc([a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, ST.must[a.id] ? "Muss-Stopp" : ""].filter(Boolean).join(" · ")), attr: `data-sight="${a.id}"` })).join("")}</div>`;
-  if (!D.sea) {
+  if (!D.sea || D.lim != null) {
     const sv = legSvc(fromAl, toAl);
     h += `<div class="sec">Wasser und Entsorgung auf der Etappe</div><div class="list">${sv.length ? sv.map(x => row({ ic: "drop", t: esc(x.n), s: svcShort(x), r: x.al >= toAl - 2 ? "Ziel" : x.al <= fromAl + 2 ? "Start" : "km " + Math.round(x.al - fromAl), attr: `data-spot="${esc(x.id)}" data-al="${x.al}"` })).join("") : `<div class="li"><span class="tx note">Keine bekannte Station – vorher auffüllen.</span></div>`}</div>`;
   }
@@ -433,7 +452,8 @@ function renderToday() {
     const alts = aheadSpots(PLACED, s.al - 60, 120, ST.settings.maxOff).filter(x => !seen.has(x.id) && seen.add(x.id)).slice(0, 5);
     if (alts.length) h += `<div class="sec">Ausweichplätze rund ums Ziel</div><div class="list">${alts.map(x => row({ ic: "bed", t: esc(x.n), s: spotSub(x), r: x.al < s.al ? `−${Math.round(s.al - x.al)} km` : `+${Math.round(x.al - s.al)} km`, attr: `data-spot="${esc(x.id)}" data-al="${x.al}"` })).join("")}</div>`;
   }
-  $("#v-today").innerHTML = h;
+  $("#v-today").innerHTML = pre + h;
+  const gn = $("#goNow"); if (gn) gn.onclick = () => { ST.dayOv = null; save(); render("today"); };
   const g = $("#goSos"); if (g) g.onclick = () => render("sos");
   const gp = $("#goPack"); if (gp) gp.onclick = () => render("pack");
 }
@@ -450,18 +470,19 @@ function useRow(s) {
 }
 function spotSheet(id, ctx, al) {
   const s = (al != null ? PLACED.find(x => x.id === id && Math.abs(x.al - al) < 1) : null) || spotById(id); if (!s) return;
-  let h = `<div class="card">${chipsFor(s)}${s.note ? `<p style="margin:10px 0 0">${esc(s.note)}</p>` : ""}${s.warn ? `<div class="warn">${esc(s.warn)}</div>` : ""}
+  let h = ctx === "sos" ? `<div class="btns" style="margin:0 0 12px"><button class="btn p w" id="stayHere">${icon("bed")} Hier übernachten und neu planen</button></div>` : "";
+  h += `<div class="card">${chipsFor(s)}${s.note ? `<p style="margin:10px 0 0">${esc(s.note)}</p>` : ""}${s.warn ? `<div class="warn">${esc(s.warn)}</div>` : ""}
    ${s.lage ? `<h4 style="margin:14px 0 4px">Lage</h4>${clampP(s.lage, 220)}` : ""}${s.altTxt ? `<p class="note">${esc(s.altTxt)}</p>` : ""}
    ${s.svc ? `<h4 style="margin:14px 0 0">Ver- und Entsorgung</h4>${svcBlock(s)}` : ""}
-   ${navBtns(s)}<div class="btns">${webBtn(s)}</div>${useRow(s)}${ctx === "sos" ? `<div class="btns"><button class="btn p w" id="stayHere">${icon("bed")} Heute hier übernachten → neu verteilen</button></div>` : ""}</div>
+   ${navBtns(s)}<div class="btns">${webBtn(s)}</div>${ctx === "sos" ? "" : useRow(s)}</div>
    ${photoCard(s)}<div class="card"><h4 style="margin:0 0 8px">Satellitenbild</h4>${satellite(s)}</div>
    <div class="card small"><div class="k">${s.approx && s.addr ? "Adresse (Koordinate ungefähr)" : "Koordinaten"}</div><div>${s.approx && s.addr ? esc(s.addr) : s.lat.toFixed(5) + ", " + s.lon.toFixed(5)}${!s.approx && s.addr ? " · " + esc(s.addr) : ""}</div>${s.al != null ? `<div class="k" style="margin-top:6px">Routen-km ${Math.round(s.al)}${s.off > 2 ? ` · ${Math.round(s.off)} km abseits der Route` : ""}</div>` : ""}${srcLinks(s.src)}
    ${s.own ? `<button class="btn" id="delOwn" style="margin-top:8px">Eigenen Platz löschen</button>` : ""}</div>`;
   openSheet(s.n, h, () => {
     fillPhotos(s);
-    const ub = $("#useBtn"); if (ub) ub.onclick = () => { const i = +$("#useDay").value, D = DAYS[i]; ST.active[D.d] = { id: s.id, spot: s.own || String(s.id).startsWith("osm") ? strip(s) : undefined }; if (DAYS[i + 1] && ST.active[DAYS[i + 1].d]) delete ST.active[DAYS[i + 1].d].km; save(); rebuild(); closeSheet(); render(); toast(`${fmtDate(D.d)}: ${s.n} ist jetzt Etappenziel.`); };
+    const ub = $("#useBtn"); if (ub) ub.onclick = () => { const i = +$("#useDay").value, D = DAYS[i]; ST.active[D.d] = { id: s.id, al: s.al != null ? Math.round(s.al) : undefined, spot: s.own || String(s.id).startsWith("osm") ? strip(s) : undefined }; if (DAYS[i + 1] && ST.active[DAYS[i + 1].d]) delete ST.active[DAYS[i + 1].d].km; save(); rebuild(); closeSheet(); render(); toast(AUTO_WARN.length ? `${fmtDate(D.d)}: ${s.n}. Achtung, es geht noch nicht auf: siehe Route.` : `${fmtDate(D.d)}: ${s.n} ist jetzt Etappenziel.`); };
     const b = $("#stayHere"); if (b) b.onclick = () => { closeSheet(); startReplan(s); };
-    const d = $("#delOwn"); if (d) d.onclick = () => { ST.own = ST.own.filter(x => x.id !== s.id); save(); rebuild(); closeSheet(); render(); };
+    const d = $("#delOwn"); if (d) d.onclick = () => { ST.own = ST.own.filter(x => x.id !== s.id); Object.keys(ST.active).forEach(k => { if (ST.active[k].id === s.id) delete ST.active[k]; }); ST.fixpts = ST.fixpts.filter(f => f.spot !== s.id); save(); rebuild(); closeSheet(); render(); toast("Platz gelöscht."); };
   });
 }
 function sightSheet(id) {
@@ -487,16 +508,16 @@ function daySheet(i) {
   const sg = sightsBetween(prev ? prev.al : 0, s ? s.al : 0);
   const fx = fixList().find(f => f.i === i);
   let fixRow;
-  if (D.ferry || D.sea) fixRow = `<button class="li" id="fEdit" style="padding:12px 0 0;border:0"><span class="ic n">${icon("ferry")}</span><span class="tx"><span class="tt">${D.ferry ? "Fähre – immer fix" : "Fährankunft – immer fix"}</span><span class="st">${esc(fx ? fx.sub : "")}</span></span>${chev}</button>`;
+  if (D.ferry || (D.sea && D.lim == null)) fixRow = `<button class="li" id="fEdit" style="padding:12px 0 0;border:0"><span class="ic n">${icon("ferry")}</span><span class="tx"><span class="tt">${D.ferry ? "Fähre – immer fix" : "Fährankunft – immer fix"}</span><span class="st">${esc(fx ? fx.sub : "")}</span></span>${chev}</button>`;
   else if (i === lastI()) fixRow = `<label class="li" style="padding:14px 0 0;border:0"><span class="tx"><span class="tt">Ankunft zu Hause fest</span><span class="st">Beim Umplanen spätestens am ${fmtDate(D.d)} ankommen.</span></span><span class="sw"><input type="checkbox" id="endSw" ${T().endFixed !== false ? "checked" : ""} aria-label="Ankunft fest"><span></span></span></label>`;
   else if (fx && fx.type === "own") fixRow = `<button class="li" data-fp="${esc(fx.key)}" style="padding:12px 0 0;border:0"><span class="ic y">${icon("flag")}</span><span class="tx"><span class="tt">${esc(fx.title)}</span><span class="st">${esc(fx.sub)}</span></span>${chev}</button>`;
   else fixRow = `<label class="li" style="padding:14px 0 0;border:0"><span class="tx"><span class="tt">Fixpunkt</span><span class="st">Am ${fmtDate(D.d)} auf jeden Fall in „${esc(s ? s.n : "")}“ übernachten${s && s.booked ? " (reserviert)" : ""}.</span></span><span class="sw"><input type="checkbox" id="fixSw" ${s && ST.fixed.includes(s.id) ? "checked" : ""} aria-label="Fixpunkt"><span></span></span></label>`;
-  let h = `<div class="card">${D.sea ? "" : `<div class="kpis"><div><b>${km(P.km)}</b><span>Fahrt</span></div><div><b>${hrs(P.km / ST.settings.speed)}</b><span>Fahrzeit</span></div>${D.work ? `<div><b>${D.work} h</b><span>Arbeit</span></div>` : ""}</div>`}${s ? `<p style="margin:8px 0 4px"><b>${esc(s.n)}</b></p>` + chipsFor(s) : ""}
+  let h = `<div class="card">${D.sea && D.lim == null ? "" : `<div class="kpis"><div><b>${km(P.km)}</b><span>Fahrt</span></div><div><b>${hrs(P.km / ST.settings.speed)}</b><span>Fahrzeit</span></div>${D.work ? `<div><b>${D.work} h</b><span>Arbeit</span></div>` : ""}</div>`}${s ? `<p style="margin:8px 0 4px"><b>${esc(s.n)}</b></p>` + chipsFor(s) : ""}
   ${fixRow}${navBtns(s)}<div class="btns"><button class="btn w" data-spot="${esc(s ? s.id : "")}" data-al="${s ? s.al : ""}">${icon("info")} Platz, Fotos, Satellit</button></div>
   <button class="li" id="dCfg" style="padding:12px 0 0;border:0"><span class="ic">${icon("gear")}</span><span class="tx"><span class="tt">Einstellungen für diesen Tag</span><span class="st">${esc(dayCfgText(i))}</span></span>${chev}</button></div>`;
-  if (!D.ferry && !D.sea && i !== lastI()) h += `<div class="sec">Anderen Übernachtungsplatz wählen</div><div class="list" id="swapList">${swapRows(i, s)}</div>`;
+  if (!D.ferry && !D.seaMid && i !== lastI()) h += `<div class="sec">Anderen Übernachtungsplatz wählen</div><div class="list" id="swapList">${swapRows(i, s)}</div>`;
   if (sg.length) h += `<div class="sec">Unterwegs und Abstecher</div><div class="list">${sg.map(a => `<label class="li"><span class="ic ${ST.must[a.id] ? "y" : ""}">${icon("star")}</span><span class="tx"><span class="tt">${esc(a.n)}</span><span class="st">${esc([a.det > 2 ? `+${Math.round(a.det)} km` : "am Weg", `ca. ${a.hrs} h`].join(" · "))} · Muss-Stopp</span></span><span class="sw"><input type="checkbox" data-mustsw="${a.id}" ${ST.must[a.id] ? "checked" : ""} aria-label="Muss-Stopp ${esc(a.n)}"><span></span></span></label>`).join("")}</div>`;
-  h += `<div class="sec">Reiseführer</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
+  h += `<div class="sec">Reiseführer${P.spot && D.to && P.spot.id !== D.to ? ` · ursprüngliche Etappe nach ${esc(SHORT[D.to] || nm(D.to))}` : ""}</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
   openSheet(`Tag ${i + 1} · ${fmtDate(D.d)} · ${shortName(i)}`, h, () => {
     const f = $("#fixSw"); if (f) f.onchange = () => { ST.fixed = ST.fixed.filter(x => x !== s.id); if (f.checked) ST.fixed.push(s.id); save(); render(); toast(f.checked ? "Als Fixpunkt gesetzt." : "Fixpunkt gelöst."); };
     const e = $("#endSw"); if (e) e.onchange = () => { ST.trip.endFixed = e.checked; save(); render(); };
@@ -507,18 +528,19 @@ function daySheet(i) {
     $$("[data-pick]").forEach(b => b.onclick = ev => {
       ev.stopPropagation();
       const id = b.dataset.pick; const sp = PLACED.find(x => x.id === id && Math.abs(x.al - +b.dataset.al) < 1) || PLACED.find(x => x.id === id);
-      if (id === D.to) delete ST.active[D.d]; else ST.active[D.d] = { id, spot: sp && (sp.own || String(sp.id).startsWith("osm")) ? strip(sp) : undefined };
+      if (id === D.to) delete ST.active[D.d]; else ST.active[D.d] = { id, al: sp ? Math.round(sp.al) : undefined, spot: sp && (sp.own || String(sp.id).startsWith("osm")) ? strip(sp) : undefined };
       if (DAYS[i + 1] && ST.active[DAYS[i + 1].d]) delete ST.active[DAYS[i + 1].d].km;
       rebuild();
       save(); closeSheet(); render(); toast(`Tag ${i + 1}: ${sp ? sp.n : id}`);
     });
   });
 }
-function dayCfgText(i) { const D = DAYS[i], S = ST.settings; return [`Limit ${dayBudget(i, S)} km${D.lim != null ? " (eigenes)" : ""}`, D.dep ? "ab " + D.dep : "", D.arr ? "bis " + D.arr : "", D.work ? D.work + " h Arbeit" : ""].filter(Boolean).join(" · "); }
+function dayCfgText(i) { const D = DAYS[i], S = ST.settings; return [`Limit ${dayBudget(i, S)} km${D.lim != null && !D.limAuto ? " (eigenes)" : ""}`, D.dep ? "ab " + D.dep : "", D.arr ? "bis " + D.arr : "", D.work ? D.work + " h Arbeit" : ""].filter(Boolean).join(" · "); }
 function swapRows(i, cur) {
-  const base = cur ? cur.al : ROUTE_C.stopAlong[DAYS[i].to]; const seen = new Set();
-  const L = PLACED.filter(x => x.t !== "port" && x.t !== "svc" && x.t !== "home" && x.win !== "nein" && Math.abs(x.al - base) <= 40 && x.off <= ST.settings.maxOff && (!cur || x.id !== cur.id)).sort((p, q) => Math.abs(p.al - base) - Math.abs(q.al - base)).filter(x => !seen.has(x.id) && seen.add(x.id)).slice(0, 8);
-  if (!L.length) return `<div class="li note">Keine Alternativen im Umkreis von 40 km.</div>`;
+  const base = cur ? cur.al : ROUTE_C.stopAlong[DAYS[i].to];
+  const lo = legFrom(i), find = rad => PLACED.filter(x => x.t !== "port" && x.t !== "svc" && x.t !== "home" && x.win !== "nein" && x.al > lo + 1 && Math.abs(x.al - base) <= rad && x.off <= ST.settings.maxOff && (!cur || x.id !== cur.id)).sort((p, q) => Math.abs(p.al - base) - Math.abs(q.al - base)).filter((x, k, A) => A.findIndex(y => y.id === x.id) === k).slice(0, 8);
+  let L = []; for (const rad of [40, 100, 200, 400]) { L = find(rad); if (L.length >= 3) break; }
+  if (!L.length) return `<div class="li note">Auf dieser Etappe ist kein anderer Platz bekannt. Unter „Plätze“ könnt ihr einen eigenen eintragen.</div>`;
   return L.map(x => `<div class="li"><span class="ic">${icon("bed")}</span><button class="tx" style="text-align:left" data-spot="${esc(x.id)}" data-al="${x.al}"><span class="tt">${esc(x.n)}${x.id === DAYS[i].to ? " (vorgeschlagen)" : ""}</span><span class="st">${spotSub(x)} · ${x.al < base ? Math.round(base - x.al) + " km früher" : Math.round(x.al - base) + " km weiter"}</span></button><button class="btn p" style="min-height:40px;padding:6px 12px" data-pick="${esc(x.id)}" data-al="${x.al}">Wählen</button></div>`).join("");
 }
 function strip(s) { const o = Object.assign({}, s); delete o.alts; return o; }
@@ -552,9 +574,9 @@ function renderRoute() {
   DAYS.forEach((D, i) => {
     const P = planDay(i), s = P.spot, p = phaseOf(i); const sh = s && s.sh === true; gap = sh ? 0 : gap + 1;
     if (p !== ph) { if (open) h += `</div>`; h += `<div class="phase">${esc(p)}</div><div class="list">`; ph = p; open = true; }
-    const bud = dayBudget(i, ST.settings), over = !D.seaMid && P.km > bud + 1 && !(D.sea && D.lim == null);
-    const flags = [D.sea && D.lim == null ? "auf See" : km(P.km), over ? `über Limit (${bud} km)` : "", D.dep || D.arr ? `${D.dep || "…"}–${D.arr || "…"} Uhr` : "", D.work ? D.work + " h Arbeit" : "", sh ? "Dusche" : gap >= 2 && !D.sea ? `${gap} Tage ohne Dusche` : "", P.changed ? "geändert" : P.auto ? "neu verteilt" : "", ST.dayCfg[D.d] ? "eigene Einstellung" : ""].filter(Boolean).join(" · ");
-    h += row({ ic: D.ferry || D.sea ? "ferry" : i === lastI() ? "home" : "bed", icc: isFixDay(i) ? "y" : "", t: `${esc(fmtDate(D.d))} · ${esc(shortName(i))}`, s: `${esc(s ? s.n : "")}<br>${esc(flags)}`, attr: `data-day="${i}"` });
+    const bud = dayBudget(i, ST.settings), over = !D.seaMid && P.km > bud + 5 && !(D.sea && D.lim == null);
+    const flags = [D.sea && D.lim == null ? "auf See" : km(P.km), over ? `über Limit (${bud} km)` : "", dayTimes(i), D.work ? D.work + " h Arbeit" : "", sh ? "Dusche" : gap >= 2 && !D.sea ? `${gap} Tage ohne Dusche` : "", P.changed ? "geändert" : P.auto ? "neu verteilt" : "", ST.dayCfg[D.d] ? "eigene Einstellung" : ""].filter(Boolean).join(" · ");
+    h += row({ ic: D.ferry || (D.sea && D.lim == null) ? "ferry" : i === lastI() ? "home" : "bed", icc: isFixDay(i) ? "y" : "", t: `${esc(fmtDate(D.d))} · ${esc(shortName(i))}`, s: `${esc(s ? s.n : "")}<br>${esc(flags)}`, attr: `data-day="${i}"` });
   });
   if (open) h += `</div>`;
   h += `<button class="btn" id="resetAct" style="width:100%;margin-top:8px">Geänderte Übernachtungen zurücksetzen</button>`;
@@ -628,6 +650,9 @@ function ferrySheet() {
       const t = T();
       if (!v.date || !v.arrDate || v.arrDate < v.date) { toast("Daten prüfen: Ankunft nach Abfahrt."); return; }
       if (v.date < t.startDate || v.arrDate >= t.endDate) { toast("Die Fähre muss zwischen Start und Ankunft zu Hause liegen."); return; }
+      const o = TRIP.ferry; // was für den alten Ankunftstag gewählt war, wandert mit
+      if (o.arrDate !== v.arrDate) for (const M of [ST.active, ST.dayCfg]) { const x = M[o.arrDate]; delete M[o.arrDate]; delete M[v.arrDate]; if (x) M[v.arrDate] = x; }
+      delete ST.active[v.date];
       ST.ferry = v; save(); rebuild(); closeSheet(); render("route"); toast(AUTO_WARN.length ? "Gespeichert – Hinweise unter Route prüfen." : "Fähre gespeichert.");
     };
   });
@@ -754,75 +779,102 @@ function nearestLabel(al) {
   ROUTE.forEach(p => { const name = p[2] ? (SHORT[p[2]] || spotName(p[2])) : p[3]; if (!name || name === "Ostsee") return; projectAll(ROUTE_C, p[0], p[1], 5).forEach(q => { const d = Math.abs(q.al - al); if (d < bd) { bd = d; best = name; } }); });
   return best ? (bd < 8 ? "bei " + best : "ca. " + Math.round(bd) + " km von " + best) : "";
 }
+// Übernachtungsmöglichkeiten ab einer Stelle: im Umkreis, dahinter, zurück – nie eine leere Liste
+function sosLists(from, i) {
+  const f = ST.sosFilter, ok = s => f === "win" ? s.win === "ja" : f === "sh" ? s.sh === true : f === "svc" ? !!(s.svc && (s.svc.g === 1 || s.svc.k === 1)) : true;
+  const uniq = L => { const seen = new Set(); return L.filter(s => !seen.has(s.id) && seen.add(s.id)); };
+  const ahead = uniq(aheadSpots(PLACED, from, 600, Math.max(40, ST.settings.maxOff)).filter(s => ok(s) && s.t !== "home"));
+  const near = ahead.filter(s => s.dist <= ST.sosKm), more = ahead.filter(s => s.dist > ST.sosKm).slice(0, near.length >= 3 ? 2 : 5 - near.length);
+  const has = new Set([...near, ...more].map(s => s.id)), lo = DAYS.findIndex(d => d.ferry), sea = lo >= 0 && i > lo ? legFrom(lo + 1) - 1 : -1; // nicht zurück über die Fähre
+  const back = uniq(PLACED.filter(s => !has.has(s.id) && ok(s) && !["port", "svc", "home"].includes(s.t) && s.win !== "nein" && s.off <= Math.max(40, ST.settings.maxOff) && s.al < from - 3 && s.al >= Math.max(from - 100, sea)).map(s => Object.assign({}, s, { dist: from - s.al + s.off * 1.3 })).sort((x, y) => x.dist - y.dist)).slice(0, 3);
+  return { near, more, back };
+}
 function renderSos() {
-  const i = curDayIdx(), pos = ST.pos;
-  const from = pos ? pos.al : (i > 0 ? planDay(i - 1).spot.al : 0);
-  let h = `<div class="sec">Euer Standort</div><div class="list">
-   ${row({ ic: "gps", icc: "n", t: pos ? `km ${Math.round(pos.al)} · ${esc(nearestLabel(pos.al))}` : "Noch kein Standort", s: pos ? `${pos.src === "gps" ? "per GPS" : "manuell"} · ${new Date(pos.ts).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "Ohne Standort rechnet die App ab dem letzten Übernachtungsplatz.", attr: 'id="gps"', r: "GPS", noChev: true })}
-   ${row({ ic: "route", t: "Position ohne GPS einstellen", s: "Schieberegler entlang der Route", attr: 'id="manPos"' })}</div>`;
-  h += `<div class="sec">Übernachten in den nächsten …</div><div class="seg" id="sosKm">${[50, 100, 150].map(k => `<button data-k="${k}" class="${ST.sosKm === k ? "on" : ""}">${k} km</button>`).join("")}</div>
+  const i = curDayIdx(), D = DAYS[i], pos = posNow(i), P = planDay(i), from = pos ? pos.al : legFrom(i), last = i === lastI();
+  const start = i > 0 ? shortName(i - 1) : SHORT.muc;
+  let h = `<label class="k" for="sosDay" style="display:block;margin:4px 4px 6px">Welcher Tag klappt nicht?</label><select id="sosDay">${DAYS.map((x, k) => x.seaMid ? "" : `<option value="${k}" ${k === i ? "selected" : ""}>Tag ${k + 1} · ${fmtDate(x.d)} · ${esc(k > 0 ? shortName(k - 1) : SHORT.muc)} → ${esc(shortName(k))}${k === dayIndex(todayIso()) ? " (heute)" : ""}</option>`).join("")}</select>`;
+  if (D.ferry || (D.sea && D.lim == null)) {
+    h += `<div class="card" style="margin-top:12px"><h4 style="margin:0 0 6px">${D.ferry ? "Fähre verpasst oder verschoben?" : "Nach der Fähre weiterfahren?"}</h4><p class="note" style="margin:0">${D.ferry ? "Tragt die neue Abfahrt und Ankunft ein. Die App plant die Tage davor und danach neu." : "Wählt am Fährtag einen Platz weiter südlich. Hier seht ihr, was nach der Ankunft in Reichweite liegt."}</p><div class="btns"><button class="btn p w" id="sosFerry">${icon("ferry")} Fähre ändern</button></div></div>`;
+  }
+  if (!D.ferry) {
+    h += `<div class="sec">Wo seid ihr gerade?</div><div class="list">
+   ${row({ ic: "gps", icc: "n", t: pos ? esc(nearestLabel(pos.al)) || `km ${Math.round(pos.al)}` : `Noch am Start der Etappe (${esc(start)})`, s: pos ? `${pos.src === "gps" ? "per GPS" : "von Hand gesetzt"} · ${new Date(pos.ts).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr · noch ${Math.max(0, Math.round((P.spot ? P.spot.al : 0) - pos.al))} km bis ${esc(shortName(i))}` : "Antippen, um den Standort per GPS zu holen", attr: 'id="gps"', r: "GPS", noChev: true })}
+   ${row({ ic: "route", t: "Position von Hand einstellen", s: "Schieberegler auf der Etappe", attr: 'id="manPos"' })}</div>`;
+    const L = sosLists(from, i), item = s => row({ ic: "bed", t: esc(s.n), s: spotSub(s), r: `<b>${Math.round(s.dist)}</b> km`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}" data-ctx="sos"` });
+    h += `<div class="sec">Übernachten in den nächsten …</div><div class="seg" id="sosKm">${[50, 100, 150].map(k => `<button data-k="${k}" class="${ST.sosKm === k ? "on" : ""}">${k} km</button>`).join("")}</div>
    <div class="fchips" id="sosF">${[["all", "Alle offenen"], ["win", "Winter bestätigt"], ["sh", "Mit Dusche"], ["svc", "Mit Entsorgung"]].map(([k, t]) => `<button data-f="${k}" class="${ST.sosFilter === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
-  const seen = new Set();
-  let L = aheadSpots(PLACED, from, ST.sosKm, ST.settings.maxOff).filter(s => !seen.has(s.id) && seen.add(s.id));
-  if (ST.sosFilter === "win") L = L.filter(s => s.win === "ja");
-  if (ST.sosFilter === "sh") L = L.filter(s => s.sh === true);
-  if (ST.sosFilter === "svc") L = L.filter(s => s.svc && (s.svc.g === 1 || s.svc.k === 1));
-  h += `<div class="list">${L.length ? L.map(s => row({ ic: s.t === "home" ? "home" : "bed", t: esc(s.n), s: spotSub(s), r: `<b>${Math.round(s.dist)}</b> km`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}" data-ctx="sos"` })).join("") : `<div class="li"><span class="tx note">Keine bekannten Plätze in diesem Bereich. Bereich vergrößern, unter „Mehr“ die Offline-Daten laden oder einen Platz aus park4night unter „Plätze“ eintragen. In Finnland ist Schlafen im Fahrzeug auf Parkplätzen an Naturzielen meist erlaubt (Schilder beachten).</span></div>`}</div>
-   <p class="note" style="margin:0 4px">Platz antippen → „Heute hier übernachten“. Die App verteilt dann die Tage bis zum Ziel neu und hält alle Fixpunkte und Muss-Stopps ein.</p>`;
+    h += L.near.length ? `<div class="list">${L.near.map(item).join("")}</div>` : `<p class="note" style="margin:0 4px 10px">In den nächsten ${ST.sosKm} km ist kein ${ST.sosFilter === "all" ? "" : "passender "}Platz bekannt.${L.more.length || L.back.length ? " Das sind die nächsten Möglichkeiten:" : last ? " Bis nach Hause ist es nicht mehr weit." : ""}</p>`;
+    if (L.more.length) h += `<div class="sec">Weiter vorne</div><div class="list">${L.more.map(item).join("")}</div>`;
+    if (L.back.length) h += `<div class="sec">Ein Stück zurück</div><div class="list">${L.back.map(item).join("")}</div>`;
+    h += `<div class="sec">Nichts dabei?</div><div class="list">${row({ ic: "pin", icc: "y", t: "Dort bleiben, wo wir gerade sind", s: pos ? "Park- oder Rastplatz vor Ort, ab morgen neu verteilen" : `In ${esc(start)} bleiben und ab morgen neu verteilen`, attr: 'id="sosHere"' })}${ST.osm.length ? "" : row({ ic: "dl", t: "Mehr Plätze laden", s: "Aus OpenStreetMap, am besten im WLAN", attr: 'id="sosDl"' })}</div>
+   <p class="note" style="margin:0 4px">Platz antippen, dann „Hier übernachten und neu planen“. Ihr seht erst einen Vorschlag für die Tage danach und bestätigt ihn. Fixpunkte und Muss-Stopps bleiben.</p>`;
+  }
   $("#v-sos").innerHTML = h;
-  $("#gps").onclick = locate;
-  $("#manPos").onclick = manualPos;
+  const on = (q, f) => { const b = $(q); if (b) b.onclick = f; };
+  $("#sosDay").onchange = e => { const k = +e.target.value; ST.dayOv = k === dayIndex(todayIso()) ? null : DAYS[k].d; save(); render(); };
+  on("#gps", locate); on("#manPos", manualPos); on("#sosFerry", ferrySheet); on("#sosDl", () => { render("more"); $("#mDl").click(); });
+  on("#sosHere", () => {
+    const at = i > 0 && !pos ? planDay(i - 1).spot : null, p = pointAt(ROUTE_C, from);
+    startReplan(at && at.t !== "port" ? Object.assign({}, at, { al: from, off: 0 }) : { id: "free_" + Math.round(from), n: `Park- oder Rastplatz ${nearestLabel(from) || "vor Ort"}`, t: "frei", al: from, off: 0, lat: p[0], lon: p[1], win: "unklar", sh: null, gen: true, c: "" });
+  });
   $$("#sosKm button").forEach(b => b.onclick = () => { ST.sosKm = +b.dataset.k; save(); renderSos(); });
   $$("#sosF button").forEach(b => b.onclick = () => { ST.sosFilter = b.dataset.f; save(); renderSos(); });
 }
 function manualPos() {
-  const i = curDayIdx(); const v = Math.round(ST.pos ? ST.pos.al : (i > 0 ? planDay(i - 1).spot.al : 0));
-  openSheet("Position einstellen", `<div class="card"><div id="posRl" class="tt" style="font-weight:700;font-size:18px"></div><input type="range" id="posR" min="0" max="${Math.round(ROUTE_C.total)}" step="1" value="${v}" aria-label="Position in km" style="margin:16px 0"><div class="row" style="display:flex;gap:8px"><button class="btn" id="m10">− 10 km</button><button class="btn" id="p10">+ 10 km</button></div><div class="btns"><button class="btn p w" id="posSet">Übernehmen</button></div></div>`, () => {
-    const r = $("#posR"), l = $("#posRl"); const upd = () => l.textContent = `km ${r.value} · ${nearestLabel(+r.value)}`; r.oninput = upd; upd();
-    $("#m10").onclick = () => { r.value = Math.max(0, +r.value - 10); upd(); }; $("#p10").onclick = () => { r.value = +r.value + 10; upd(); };
-    $("#posSet").onclick = () => { ST.pos = { al: +r.value, ts: Date.now(), src: "manuell", off: 0 }; save(); closeSheet(); render(); };
+  const i = curDayIdx(), a = Math.round(legFrom(i)), P = planDay(i), z = Math.max(a + 20, Math.round(P.spot ? P.spot.al : a)), cur = posNow(i), v = Math.min(z, Math.max(a, Math.round(cur ? cur.al : a)));
+  openSheet("Position auf der Etappe", `<div class="card"><div id="posRl" class="tt" style="font-weight:700;font-size:18px"></div><input type="range" id="posR" min="${a}" max="${z}" step="1" value="${v}" aria-label="Position in km" style="margin:16px 0"><div class="row" style="display:flex;gap:8px"><button class="btn" id="m10">− 10 km</button><button class="btn" id="p10">+ 10 km</button></div><div class="btns"><button class="btn p w" id="posSet">Übernehmen</button></div></div>`, () => {
+    const r = $("#posR"), l = $("#posRl"); const upd = () => l.textContent = `${r.value - a} km gefahren, noch ${z - r.value} km · ${nearestLabel(+r.value)}`; r.oninput = upd; upd();
+    $("#m10").onclick = () => { r.value = +r.value - 10; upd(); }; $("#p10").onclick = () => { r.value = +r.value + 10; upd(); };
+    $("#posSet").onclick = () => { ST.pos = { al: +r.value, d: DAYS[i].d, ts: Date.now(), src: "manuell", off: 0 }; save(); closeSheet(); render(); };
   });
 }
 function locate() {
   if (!navigator.geolocation) { toast("GPS geht nur in der installierten App."); return; }
   toast("Suche Standort …");
   navigator.geolocation.getCurrentPosition(p => {
-    const i = curDayIdx(), near = ST.pos ? ST.pos.al : (i > 0 ? planDay(i - 1).spot.al : 0);
+    const i = curDayIdx(), q = posNow(i), near = q ? q.al : legFrom(i);
     const L = projectAll(ROUTE_C, p.coords.latitude, p.coords.longitude, 60); const pr = L.slice().sort((a, b) => Math.abs(a.al - near) - Math.abs(b.al - near))[0];
-    ST.pos = { al: pr.al, off: pr.off, lat: p.coords.latitude, lon: p.coords.longitude, ts: Date.now(), src: "gps" };
+    ST.pos = { al: pr.al, d: DAYS[i].d, off: pr.off, lat: p.coords.latitude, lon: p.coords.longitude, ts: Date.now(), src: "gps" };
     save(); render(); toast(pr.off > 40 ? `${Math.round(pr.off)} km neben der Route – Werte ungenau.` : "Standort aktualisiert.");
-  }, () => toast("Kein GPS. In der Vorschau nicht möglich – „Position ohne GPS einstellen“ nutzen."), { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
+  }, () => toast("Kein GPS-Signal oder Zugriff nicht erlaubt. Ihr könnt die Position von Hand einstellen."), { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
 }
 function startReplan(s) {
   const i = curDayIdx();
   let lastSh = null; for (let k = i - 1; k >= 0; k--) { const p = planDay(k); if (p.spot && p.spot.sh === true) { lastSh = k; break; } }
   if (s.sh === true) lastSh = i;
-  const anchors = anchorsNow(), must = allSights().filter(a => ST.must[a.id]).map(a => Object.assign({}, a, { alHint: sightDay(a).al })), start = { al: s.al, day: i };
-  SOS = { start: { spot: s, day: i }, anchors, variants: [
-    { name: "Gleichmäßig", r: replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "even", lastSh) },
-    { name: "Bisherige Plätze", r: replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, "catch", lastSh) }] };
+  const anchors = anchorsNow(), must = allSights().filter(a => ST.must[a.id]).map(a => Object.assign({}, a, { alHint: sightDay(a).al })), start = { al: s.al, day: i, spot: s }, plan = planTargets(i + 1);
+  const run = mode => replan(ROUTE_C, PLACED, start, ST.settings, anchors, must, mode, lastSh, plan), fx = fixList().find(f => f.i === i && f.type !== "info" && f.id !== s.id);
+  SOS = { start: { spot: s, day: i }, anchors, plan, lost: fx, variants: [{ name: "Bisherige Plätze", r: run("catch") }, { name: "Gleichmäßig", r: run("even") }] };
   SOS.sel = SOS.variants[0].r.ok || !SOS.variants[1].r.ok ? 0 : 1;
   replanSheet();
 }
 function replanSheet() {
   const V = SOS.variants, v = V[SOS.sel], s0 = SOS.start.spot;
-  const fx = fixList().filter(f => f.i > SOS.start.day).map(f => SHORT[f.id] || nm(f.id));
+  const fx = fixList().filter(f => f.i > SOS.start.day && f.type !== "info").map(f => SHORT[f.id] || nm(f.id));
   let h = `<p class="note" style="margin:0 4px 10px">Heute (${fmtDate(DAYS[SOS.start.day].d)}) bei <b>${esc(s0.n)}</b>. Fest bleiben: ${esc(fx.join(", ") || "–")}.</p>
   <div class="seg" id="varSeg">${V.map((x, k) => `<button data-var="${k}" class="${k === SOS.sel ? "on" : ""}">${x.name}${x.r.ok ? "" : " (!)"}</button>`).join("")}</div>
-  <p class="note" style="margin:6px 4px 0">${SOS.sel === 0 ? "Verteilt die Fahrstrecke gleichmäßig auf die Tage bis zum nächsten Fixpunkt." : "Holt den Rückstand so schnell wie möglich auf und nimmt dann wieder die bisherigen Plätze."}</p>`;
+  <p class="note" style="margin:6px 4px 0">${SOS.sel === 1 ? "Verteilt die Fahrstrecke gleichmäßig auf die Tage bis zum nächsten Fixpunkt." : "Holt den Rückstand so schnell wie möglich auf und nimmt dann wieder die bisherigen Plätze."}</p>`;
+  if (SOS.lost) h += `<div class="warn">${esc(SOS.lost.title)} ist an diesem Tag ein Fixpunkt und fällt damit aus. Denkt an eine mögliche Reservierung.</div>`;
+  const chg = v.r.days.filter(d => d.spot.id !== d.orig).length;
+  h += `<p class="note" style="margin:6px 4px 0"><b>${v.r.days.length ? chg ? `${chg} ${chg === 1 ? "Tag ändert" : "Tage ändern"} sich, ${v.r.days.length - chg} bleiben.` : "Alle Tage danach bleiben wie geplant." : `Ihr kommt dann einen Tag später an, am ${fmtDate(addDays(DAYS[SOS.start.day].d, 1))} (noch ca. ${Math.round(ROUTE_C.total - s0.al)} km).`}</b></p>`;
   h += v.r.warn.map(w => `<div class="warn">${esc(w)}</div>`).join("");
-  if (!v.r.ok) h += `<p class="note">Lösungen: Tageslimit unter „Route → Start, Ziel und Limits“ erhöhen, Muss-Stopps abwählen oder einen Fixpunkt lösen.</p>`;
-  h += `<div class="list" style="margin-top:12px">${v.r.days.map(d => { const s = d.spot; return row({ ic: DAYS[d.i].ferry || DAYS[d.i].sea ? "ferry" : "bed", icc: s.id === d.orig ? "" : "y", t: `${esc(fmtDate(d.d))} · ${esc(s.n)}`, s: [s.id === d.orig ? "wie bisher" : "neu", winName[s.win], s.sh === true ? "Dusche" : d.noShower ? "wieder keine Dusche" : "", d.sights.length ? "unterwegs: " + d.sights.join(", ") : ""].filter(Boolean).map(esc).join(" · "), r: `${km(d.km)}<br>${hrs(d.hrs)}`, noChev: true }); }).join("")}</div>
-  <div class="btns"><button class="btn p w" id="accept">Diese Etappen übernehmen</button></div>`;
+  if (!v.r.ok) h += `<p class="note">So geht es noch nicht ganz auf. Ihr könnt es trotzdem übernehmen und an dem Tag mehr km fahren, einen weiter vorne liegenden Platz wählen oder einen Fixpunkt lösen.</p>`;
+  h += `<div class="list" style="margin-top:12px">${v.r.days.map(d => { const s = d.spot; return row({ ic: DAYS[d.i].ferry || (DAYS[d.i].sea && DAYS[d.i].lim == null) ? "ferry" : "bed", icc: s.id === d.orig ? "" : "y", t: `${esc(fmtDate(d.d))} · ${esc(s.n)}`, s: [s.id === d.orig ? "wie bisher" : "neu", winName[s.win], s.sh === true ? "Dusche" : d.noShower ? "wieder keine Dusche" : "", d.sights.length ? "unterwegs: " + d.sights.join(", ") : ""].filter(Boolean).map(esc).join(" · "), r: `${km(d.km)}<br>${hrs(d.hrs)}`, noChev: true }); }).join("")}</div>
+  <div class="btns"><button class="btn p w" id="accept">${v.r.ok ? "So übernehmen" : "Trotzdem übernehmen"}</button></div>`;
   openSheet("Neu verteilt bis zum Ziel", h, () => {
     $$("[data-var]").forEach(b => b.onclick = () => { SOS.sel = +b.dataset.var; replanSheet(); });
     $("#accept").onclick = () => {
-      const i = SOS.start.day, prevAl = i > 0 ? planDay(i - 1).spot.al : 0;
-      const keep = x => (x.gen || x.own || String(x.id).startsWith("osm")) ? strip(x) : undefined;
-      ST.active[DAYS[i].d] = { id: s0.id, km: Math.max(0, s0.al - prevAl) + (s0.off || 0), spot: keep(s0) };
-      v.r.days.forEach(d => { if (d.spot.id === "stay") return; ST.active[DAYS[d.i].d] = { id: d.spot.id, km: d.km, spot: keep(d.spot) }; });
-      ST.pos = { al: s0.al, off: 0, ts: Date.now(), src: "manuell" };
-      save(); rebuild(); closeSheet(); render("route"); toast("Neue Etappen übernommen.");
+      const i = SOS.start.day, keep = x => (x.gen || x.own || String(x.id).startsWith("osm")) ? strip(x) : undefined;
+      // Nur echte Änderungen festschreiben; Tage, die wie in der Vorlage bleiben, bleiben beweglich
+      const set = (k, x, kmDay) => { const D = DAYS[k]; if (D.ferry) return; const B = BASE_DAYS.find(y => y.d === D.d && y.to === x.id), q = pickPlaced(PLACED, x.id, legFrom(k)); if (x.id === D.to && !D.gen && q && Math.abs(q.al - x.al) < 2 && (kmDay == null || kmDay <= Math.max(dayBudget(k, ST.settings), B && B.km ? B.km + 30 : 0) + 5)) delete ST.active[D.d]; else ST.active[D.d] = { id: x.id, al: Math.round(x.al), spot: keep(x) }; };
+      const late = i === lastI();
+      if (late) { ST.trip = Object.assign({}, ST.trip, { endDate: addDays(DAYS[i].d, 1) }); ST.active[DAYS[i].d] = { id: s0.id, al: Math.round(s0.al), spot: keep(s0) }; }
+      else set(i, s0);
+      if (SOS.lost && SOS.lost.type === "res") ST.fixed = ST.fixed.filter(x => x !== SOS.lost.id);
+      if (SOS.lost && SOS.lost.type === "own") ST.fixpts = ST.fixpts.filter(f => f.id !== SOS.lost.key);
+      v.r.days.forEach(d => { if (d.i !== lastI()) set(d.i, d.spot, d.km); });
+      ST.pos = null;
+      save(); rebuild(); closeSheet(); render("route"); toast(late ? `Übernommen: heute ${s0.n}, Ankunft jetzt am ${fmtDate(DAYS[lastI()].d)}` : `Übernommen: ${fmtDate(DAYS[i].d)} bei ${s0.n}${chg ? `, ${chg} weitere${chg === 1 ? "r Tag" : " Tage"} geändert` : ""}.`);
     };
   });
 }
@@ -977,7 +1029,7 @@ function renderPack() {
   });
   if (!L.length) h += `<p class="note">Nichts in dieser Ansicht.</p>`;
   h += `<div class="btns"><button class="btn w" id="pkShare">${icon("web")} Liste teilen</button><button class="btn w" id="pkImp">Liste einfügen</button></div>
-  <p class="note">Die Liste liegt auf diesem Handy. Zum Abgleichen mit dem zweiten Handy: „Liste teilen“ und dort „Liste einfügen“.</p>
+  ${srvOn() ? `<p class="note">Die Liste wird mit eurer gemeinsamen Reise abgeglichen.</p>` : `<p class="note">Die Liste liegt auf diesem Handy. Zum Abgleichen mit einem zweiten Handy: „Liste teilen“ und dort „Liste einfügen“.</p>`}
   <button class="btn" id="pkReset" style="width:100%">Alle Haken entfernen</button>`;
   $("#v-pack").innerHTML = h;
   const add = () => { const t = $("#pkT").value.trim(); if (!t) return; let c = $("#pkC").value; if (c === "__new") { c = (prompt("Name der Kategorie") || "").trim() || "Sonstiges"; } ST.packCat = c; ST.pack.push({ id: "p" + Date.now(), t, c, done: false, buy: $("#pkB").checked }); save(); renderPack(); $("#pkT").focus(); };
@@ -1184,6 +1236,7 @@ addEventListener("pageshow", adopt);
 
 // ===== Render =====
 function render(v) {
+  freshDay();
   if (v) { ST.view = v; save(); window.scrollTo(0, 0); }
   v = ST.view || "today"; if (!["today", "route", "sos", "spots", "more", "pack"].includes(v)) v = "today";
   renderHead();

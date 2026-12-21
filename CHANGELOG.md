@@ -5,8 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Re-planning looks at the whole stretch to the next fixed point instead of day by day, prefers the existing plan and only changes the days it has to
+- The re-plan screen always offers something: places ahead, further ahead, a bit back, or staying where you are; it can also extend the trip when you don't make it home
+- Arrival times, and the ferry arrival day shows the actual destination for the night
+
 ### Fixed
 
+- Entering a departure time no longer replaces known overnight places
+- Distances were wrong after a change on the previous day; places passed on both the outbound and return leg are told apart
+- Moving the ferry also moves what was planned for the arrival day
 - Edits were lost when the app was open in two windows, or when a form was closed with X instead of saved
 - A typed start or destination address now also updates the coordinates
 

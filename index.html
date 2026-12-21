@@ -555,7 +555,7 @@ if (!DEMO) {
 
 // ===== Zustand =====
 const KEY = DEMO ? "etappe_demo_v1" : "rt_fin_v1";
-const DEF = { v: 4, dayCfg: {}, photos: {}, settings: { freeKm: 650, workKm: 400, ferryKm: 60, speed: 75, maxOff: 20 }, fixed: ["gal", "rii"], must: { a_rii: true }, active: {}, pos: null, own: [], osm: [], geo: {}, view: "today", dayOv: null, sosKm: 100, sosFilter: "all", trip: {}, ferry: {}, fixpts: [], ownSights: [], sightNote: {}, detF: "all" };
+const DEF = { v: 4, dayCfg: {}, photos: {}, settings: { freeKm: 650, workKm: 400, ferryKm: 60, speed: 75, maxOff: 20 }, fixed: ["gal", "rii"], must: { a_rii: true }, active: {}, pos: null, own: [], osm: [], osmDone: {}, geo: {}, view: "today", dayOv: null, sosKm: 100, sosFilter: "all", trip: {}, ferry: {}, fixpts: [], ownSights: [], sightNote: {}, detF: "all" };
 let ST, LAST = null; // LAST = zuletzt von diesem Fenster gelesener oder geschriebener Stand
 function load() {
   try { LAST = localStorage.getItem(KEY); ST = Object.assign(structuredClone(DEF), JSON.parse(LAST || "{}")); } catch (e) { ST = structuredClone(DEF); }
@@ -574,7 +574,7 @@ function save() { try { const t = JSON.stringify(ST); localStorage.setItem(KEY, 
 // Speicher voll: lieber geladene Karten- und Fotodaten verwerfen als eine Planung verlieren
 function saveFull() {
   for (const k of ["photos", "osm", "geo"]) {
-    ST[k] = structuredClone(DEF[k]);
+    ST[k] = structuredClone(DEF[k]); if (k === "osm") ST.osmDone = {};
     try { const t = JSON.stringify(ST); localStorage.setItem(KEY, t); LAST = t; setTimeout(() => toast("Der Speicher war voll. Eure Planung ist gesichert, einige Offline-Daten wurden entfernt."), 0); return; } catch (e) { }
   }
   setTimeout(() => toast("Speichern nicht möglich: Der Speicher dieses Browsers ist voll oder gesperrt."), 0);
@@ -1475,8 +1475,21 @@ function renderMore() {
   $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen als Text sichern.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
     $("#cp").onclick = async () => { const t = JSON.stringify({ fixed: ST.fixed, must: ST.must, active: ST.active, own: ST.own, settings: ST.settings, trip: ST.trip, ferry: ST.ferry, fixpts: ST.fixpts, ownSights: ST.ownSights, sightNote: ST.sightNote, dayCfg: ST.dayCfg, pack: ST.pack }); $("#ioBox").value = t; try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch (e) { $("#ioBox").select(); toast("Text markiert – bitte kopieren."); } };
     $("#ip").onclick = () => { try { Object.assign(ST, JSON.parse($("#ioBox").value)); save(); load(); rebuild(); closeSheet(); render(); toast("Eingespielt."); } catch (e) { toast("Erst Sicherung ins Feld einfügen."); } };
-    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
+    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, osmDone: ST.osmDone, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
   });
+}
+// Eine Anfrage mit Zeitlimit; wirft bei Störung, damit das Laden weitergeht statt zu hängen
+async function osmFetch(q) {
+  let err = null;
+  for (const ep of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 30000);
+    try {
+      const r = await fetch(ep, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: c.signal });
+      const x = await r.text(); if (!r.ok || x[0] !== "{") throw new Error("gestört");
+      const j = JSON.parse(x); if (j.remark && /error|timed out/i.test(j.remark)) throw new Error("überlastet"); return j;
+    } catch (e) { err = e; } finally { clearTimeout(t); }
+  }
+  throw err;
 }
 async function download() {
   const log = $("#dlLog"), btn = $("#dl"); btn.disabled = true;
@@ -1497,19 +1510,22 @@ async function download() {
   }
   rebuild();
   const found = new Map(ST.osm.map(o => [o.id, o])); const P = ROUTE_C.pts;
+  let down = 0, open = 0;
   for (const L of ROUTE_C.legs) {
-    if (L.sea) continue;
+    if (L.sea) continue; const leg = SHORT[L.to] || nm(L.to), done = L.from + ">" + L.to; if (ST.osmDone[done]) continue;
+    if (down >= 2) { open++; continue; }
     const a0 = L.from === "muc" ? 0 : ROUTE_C.stopAlong[L.from], a1 = ROUTE_C.stopAlong[L.to];
     const samp = []; let next = a0;
     P.forEach(p => { if (p.al >= a0 && p.al <= a1 && p.al >= next) { samp.push(p.la.toFixed(4) + "," + p.lo.toFixed(4)); next = p.al + 12; } });
     if (samp.length < 2) continue;
-    const ar = `(around:15000,${samp.join(",")})`;
-    const q = `[out:json][timeout:120];(nwr["tourism"~"^(camp_site|caravan_site)$"]${ar};nwr["amenity"~"^(sanitary_dump_station|water_point)$"]${ar};);out center tags;`;
-    let j = null;
-    for (const ep of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
-      try { const r = await fetch(ep, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }); if (!r.ok) throw new Error("HTTP " + r.status); j = await r.json(); break; } catch (e) { say(`OSM ${SHORT[L.to] || nm(L.to)}: ${e.message}`); }
+    say(`Plätze bis ${leg} …`);
+    const j = { elements: [] }; let ok = true;
+    for (let k = 0; k < samp.length - 1; k += 14) { // höchstens rund 170 km je Anfrage
+      const ar = `(around:15000,${samp.slice(k, k + 15).join(",")})`;
+      try { j.elements.push(...(await osmFetch(`[out:json][timeout:25];(nwr["tourism"~"^(camp_site|caravan_site)$"]${ar};nwr["amenity"~"^(sanitary_dump_station|water_point)$"]${ar};);out center tags;`)).elements); } catch (e) { ok = false; break; }
+      await new Promise(r => setTimeout(r, 1000));
     }
-    if (!j) continue;
+    if (ok) { ST.osmDone[done] = 1; down = 0; } else { down++; open++; say(`Plätze bis ${leg}: OpenStreetMap antwortet gerade nicht.`); if (!j.elements.length) continue; }
     let n = 0;
     j.elements.forEach(el => {
       const la = el.lat != null ? el.lat : el.center && el.center.lat, lo = el.lon != null ? el.lon : el.center && el.center.lon; if (la == null) return;
@@ -1520,14 +1536,14 @@ async function download() {
       found.set(id, { id, svc, web: t.website || t["contact:website"] || undefined, n: t.name || (isSvc ? (t.amenity === "water_point" ? "Wasserstelle" : "Entsorgungsstation") : t.tourism === "camp_site" ? "Campingplatz (ohne Namen)" : "Wohnmobilplatz (ohne Namen)"), t: isSvc ? "svc" : t.tourism === "camp_site" ? "camp" : "stell", lat: +la.toFixed(5), lon: +lo.toFixed(5), win: isSvc ? "unklar" : winterFromOsm(t), sh: t.shower === "yes" ? true : t.shower === "no" ? false : null, el: t.power_supply === "yes" ? true : null, note: notes, src: ["osm", t.website || t["contact:website"] || ""].filter(Boolean) });
       n++;
     });
-    say(`OSM bis ${SHORT[L.to] || nm(L.to)}: ${n} neue Einträge`); ST.osm = [...found.values()]; save();
+    say(`Plätze bis ${leg}: ${n} neue Einträge`); ST.osm = [...found.values()]; save();
     await new Promise(r => setTimeout(r, 1200));
   }
   rebuild();
   const places = [...SPOTS.filter(s => s.t !== "svc" && s.t !== "home" && s.t !== "port"), ...SIGHTS]; let pc = 0, tc = 0;
   say(`Fotos für ${places.length} Orte …`);
   for (const p of places) { const L = await loadPhotos(p); if (L && L.length) { pc++; for (const x of L.slice(0, 3)) { try { await fetch(x.th, { mode: "no-cors" }); tc++; } catch (e) { } } } }
-  say(`Fotos: ${pc} Orte, ${tc} Bilder gespeichert.`); say("Fertig – alles offline gespeichert.");
+  say(`Fotos: ${pc} Orte, ${tc} Bilder gespeichert.`); say(open ? `Fertig, aber für ${open} ${open === 1 ? "Etappe fehlen" : "Etappen fehlen"} noch die zusätzlichen Plätze aus OpenStreetMap. Bitte später noch einmal laden, es geht dort weiter. Die Plätze des Reiseplans sind immer dabei.` : "Fertig, alles offline gespeichert.");
   btn.disabled = false; renderHead();
 }
 function winterFromOsm(t) {

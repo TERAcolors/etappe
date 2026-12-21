@@ -72,12 +72,19 @@ else:
     enc = existing_enc() or "null"
     mode = "kept existing encrypted trip" if enc != "null" else "demo only"
 
-code = script_safe(read("core.js") + "\n" + read("ui.js"))
+code = script_safe(read("config.js") + "\n" + read("core.js") + "\n" + read("ui.js"))
 demo = script_safe(read("demo/data.js"))
 t = read("template.html")
 for ph in ("/*ENC*/", "/*CORE*/\n/*UI*/", "/*DEMO*/"):
     assert ph in t, "placeholder missing in template: " + ph
 t = t.replace("/*ENC*/", enc).replace("/*CORE*/\n/*UI*/", code).replace("/*DEMO*/", demo)
+if os.environ.get("ETAPPE_BETA"):  # test build next to the live app, everything else stays untouched
+    os.makedirs("../beta", exist_ok=True)
+    for f in ("manifest.webmanifest", "icon-192.png"):
+        t = t.replace('href="%s"' % f, 'href="../%s"' % f)
+    write("../beta/index.html", t.replace("<title>etappe – Roadtrip</title>", "<title>etappe – Testversion</title>"))
+    print("built beta/index.html –", mode)
+    raise SystemExit
 write("../index.html", t)
 
 write("../manifest.webmanifest", json.dumps({

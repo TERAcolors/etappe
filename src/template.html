@@ -129,6 +129,7 @@ textarea{width:100%;box-sizing:border-box}
 <main>
   <section class="view on" id="v-today"></section>
   <section class="view" id="v-route"></section>
+  <section class="view" id="v-map"></section>
   <section class="view" id="v-sos"></section>
   <section class="view" id="v-spots"></section>
   <section class="view" id="v-more"></section>
@@ -136,9 +137,26 @@ textarea{width:100%;box-sizing:border-box}
 </main>
 
 <style>
-nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:6}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));z-index:6}
 nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--mut);min-height:52px;justify-content:center;border-radius:10px}
 nav.tabs button.on{color:var(--ink)}
+main:has(#v-map.on){max-width:none;padding:0}
+.map{position:relative;overflow:hidden;background:light-dark(#d5e3ec,#0a1825)}
+.map svg#mapS{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#mapG path{fill:light-dark(#eceae4,#15273a);stroke:light-dark(#b9c0c4,#2c435a);stroke-width:1;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+#mapG path.on{fill:light-dark(#fffdf6,#1f3750)}#mapG path.circ{fill:none;stroke:light-dark(#7ba3bd,#4b708c);stroke-dasharray:2 5}
+#mapO path{fill:none;stroke-linecap:round;stroke-linejoin:round}#mapO text{font-weight:600;pointer-events:none}
+.rt{stroke:light-dark(#3d6484,#8fb0ca);stroke-width:2.4}.rt.bg{stroke:light-dark(#fff,#0f2436);stroke-width:5.5}.rt.done{stroke:light-dark(#9aa8b3,#506578)}.rt.sel{stroke:#ff7a3d;stroke-width:4.5}.rt.sea:not(.bg){stroke-dasharray:1.5 6}
+.cn{stroke:light-dark(#3d6484,#8fb0ca);stroke-width:1.6;stroke-dasharray:3 3}.cn.sel{stroke:#ff7a3d;stroke-width:3;stroke-dasharray:none}
+.st circle{fill:light-dark(#0f2436,#dfe9f1);stroke:light-dark(#fff,#0f2436);stroke-width:1.5}#mapO .st text{font-size:9.5px;font-weight:700;fill:light-dark(#fff,#0f2436);text-anchor:middle}.st .hm{stroke:light-dark(#fff,#0f2436);stroke-width:1.6}
+.st.done circle{fill:light-dark(#8696a3,#607689)}.st.sel circle{fill:var(--acc)}.st.sel circle.halo{fill:rgba(255,198,26,.35);stroke:none}#mapO .st.sel text{fill:#14181c;font-size:11px}.st.sel .hm{stroke:#14181c}
+#mapO .ls,#mapO .lt,#mapO .lp{paint-order:stroke;stroke:light-dark(rgba(255,255,255,.9),rgba(12,28,43,.9));stroke-width:3px;stroke-linejoin:round}
+#mapO .ls{font-size:12.5px;fill:var(--ink)}#mapO .ls.sel{font-weight:800}#mapO .lt{font-size:10.5px;font-weight:500;fill:var(--mut)}.ct{fill:var(--mut)}
+#mapO .lc{font-size:10px;letter-spacing:2.2px;text-anchor:middle;fill:light-dark(#8c979f,#6d879d)}#mapO .lp{font-size:10px;font-style:italic;font-weight:500;text-anchor:middle;fill:light-dark(#5586a5,#7ba3bd)}
+.me circle{fill:rgba(26,115,232,.25)}.me circle+circle{fill:#1a73e8;stroke:#fff;stroke-width:2}
+.mapbt{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}.mapbt button{width:44px;height:44px;border-radius:12px;background:var(--card);color:var(--ink);display:grid;place-items:center;font-size:22px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.mapc{position:absolute;left:10px;right:10px;bottom:10px;max-width:520px;margin:0 auto;display:flex;align-items:stretch;background:var(--card);border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.mapc .mb{width:48px;flex:none;font-size:28px;color:var(--mut)}.mapc .mb:disabled{opacity:.25}.mapc .mt{flex:1;min-width:0;padding:10px 2px;text-align:center}.mapc b{display:block;line-height:1.3}.mapc .st{display:block;font-size:12.5px;color:var(--mut)}
 nav.tabs button.on svg{stroke:#ff7a3d}
 nav.tabs button.sos svg{stroke:var(--warn)}
 .scrim{position:fixed;inset:0;background:rgba(5,12,20,.5);z-index:20;display:none}

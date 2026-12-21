@@ -72,7 +72,10 @@ else:
     enc = existing_enc() or "null"
     mode = "kept existing encrypted trip" if enc != "null" else "demo only"
 
-code = script_safe(read("config.js") + "\n" + read("core.js") + "\n" + read("ui.js"))
+ui = read("ui.js")
+assert ui.startswith("{\n")  # the app lives in one block; the map view belongs inside it
+ui = "{\n" + read("map.js") + ui[2:]
+code = script_safe(read("config.js") + "\n" + read("core.js") + "\n" + read("geo.js") + "\n" + ui)
 demo = script_safe(read("demo/data.js"))
 t = read("template.html")
 for ph in ("/*ENC*/", "/*CORE*/\n/*UI*/", "/*DEMO*/"):
@@ -94,7 +97,7 @@ write("../manifest.webmanifest", json.dumps({
               {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
 }, ensure_ascii=False, indent=1))
 
-write("../sw.js", '''const C="etappe-v11";const F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
+write("../sw.js", '''const C="etappe-v12";const F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=="etappe-img").map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET")return;

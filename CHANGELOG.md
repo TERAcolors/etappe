@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Schematic overview map: country outlines, major cities, the route with all stops, progress and position. Works fully offline (outlines from Natural Earth, public domain)
+
 ### Changed
 
 - The re-plan proposal compares planned and new places, says why a place is out of reach, and marks from when the original plan fits again

@@ -131,3 +131,5 @@ Copyright © 2026 TERAcolors
 etappe is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
 
 You may use, study, modify and share it. If you distribute a modified version – or run one as a service that others use over a network – you must make your source code available under the same licence. That way, etappe and every improvement to it stay open for all travellers.
+
+Country outlines on the overview map: [Natural Earth](https://www.naturalearthdata.com/), public domain.

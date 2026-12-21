@@ -168,6 +168,9 @@ const num = v => parseFloat(String(v).replace(",", "."));
 
 const IC = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  map: '<path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  all: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  leg: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8 16l8-8"/>',
   route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>',
   sos: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
@@ -434,12 +437,12 @@ function renderHead() {
     h += `<button class="stop ${cls}${ic ? " sym" : ""}" data-goday="${k}" role="listitem" aria-label="Tag ${k + 1} ${esc(shortName(k))}, ${kmTxt}${fx.has(k) ? ", Fixpunkt" : ""}"><span class="seg">${kmTxt}</span><span class="dot">${ic}</span><b>${d.seaMid ? "" : flag(landOf(planDay(k).spot))}${esc(shortName(k))}</b><span>${dShort(d.d)}</span></button>`;
   });
   const st = $("#stops"); st.innerHTML = h;
-  st.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { const k = +b.dataset.goday; if (k < 0) { tripSheet(); return; } ST.dayOv = k === dayIndex(todayIso()) ? null : DAYS[k].d; save(); render("today"); });
+  st.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { const k = +b.dataset.goday; if (k < 0) { tripSheet(); return; } if (ST.view === "map") { mapSel(k); return; } ST.dayOv = k === dayIndex(todayIso()) ? null : DAYS[k].d; save(); render("today"); });
   const cur = st.querySelector(".stop.cur"); if (pre && ST.dayOv == null) st.scrollLeft = 0; else if (cur) st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.clientWidth / 2;
 }
 
 // ===== Tabs =====
-const TABS = [["today", "Heute", "sun"], ["route", "Route", "route"], ["sos", "Umplanen", "sos"], ["spots", "Plätze", "pin"], ["more", "Mehr", "more"]];
+const TABS = [["today", "Heute", "sun"], ["route", "Route", "route"], ["map", "Karte", "map"], ["sos", "Umplanen", "sos"], ["spots", "Plätze", "pin"], ["more", "Mehr", "more"]];
 $("#tabs").innerHTML = TABS.map(([v, t, ic]) => `<button data-v="${v}"${v === "sos" ? ' class="sos"' : ""}>${icon(ic)}<span>${t}</span></button>`).join("");
 $$("#tabs button").forEach(b => b.onclick = () => { if (b.dataset.v === "today") ST.dayOv = null; render(b.dataset.v); }); // „Heute“ führt immer zum aktuellen Tag, vor der Reise zur Abfahrt
 
@@ -1306,14 +1309,15 @@ addEventListener("pageshow", adopt);
 function render(v) {
   freshDay();
   if (v) { ST.view = v; save(); window.scrollTo(0, 0); }
-  v = ST.view || "today"; if (!["today", "route", "sos", "spots", "more", "pack"].includes(v)) v = "today";
+  v = ST.view || "today"; if (!["today", "route", "map", "sos", "spots", "more", "pack"].includes(v)) v = "today";
   renderHead();
   $$("main .view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
   const tv = v === "pack" ? "more" : v;
   $$("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.v === tv); b.setAttribute("aria-current", b.dataset.v === tv ? "page" : "false"); });
-  ({ today: renderToday, route: renderRoute, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack })[v]();
+  ({ today: renderToday, route: renderRoute, map: renderMap, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack })[v]();
   thumbs($("#v-" + v));
 }
+addEventListener("resize", () => { if (ST.view === "map") renderMap(); });
 addEventListener("online", renderHead); addEventListener("offline", renderHead);
 render();
 if (SRV && SRV.booting) { SRV.booting = false; srvSave(); }

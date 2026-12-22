@@ -134,6 +134,7 @@ textarea{width:100%;box-sizing:border-box}
   <section class="view" id="v-spots"></section>
   <section class="view" id="v-more"></section>
   <section class="view" id="v-pack"></section>
+  <section class="view" id="v-food"></section>
 </main>
 
 <style>
@@ -302,6 +303,13 @@ const PACK_SEED = [
   ["Küche und Vorräte", "Thermoskanne"],
   ["Technik und Apps", "Offline-Karten laden"],
   ["Dokumente", "Fahrzeugschein und Grüne Versicherungskarte"]
+];
+
+// Gerichte für den Essensplan: g = Gruppe, z = Zutaten und a = Zubereitung (je eine Zeile pro Eintrag)
+const MEALS = [
+  { id: "onepot", n: "One-Pot-Pasta mit Tomate und Feta", g: "Abendessen", z: "250 g Pasta\n1 Dose Tomaten\n1 Zwiebel\n1 Feta", a: "Alles außer dem Feta in den Topf geben und knapp mit Wasser bedecken.\nUnter Rühren kochen, bis die Pasta gar ist.\nFeta darüberbröseln." },
+  { id: "ruehrei", n: "Rührei mit Toast", g: "Schnell und mittags", z: "5 Eier\n4 Scheiben Toast\nButter", a: "Toast in der Pfanne rösten.\nEier verquirlen und in Butter stocken lassen." },
+  { id: "pancakes", n: "Pancakes", g: "Frühstück", z: "200 g Mehl\n2 TL Backpulver\n250 ml Milch\n2 Eier", a: "Zutaten glatt rühren.\nKleine Fladen von beiden Seiten goldbraun backen." }
 ];
 
 </script>
@@ -674,6 +682,98 @@ function mapTouch(el) {
   el.onpointerup = up; el.onpointercancel = up;
   el.onwheel = e => { e.preventDefault(); const p = xy(e); mapZoom(Math.exp(-e.deltaY * .0016), p[0], p[1]); };
 }
+// ===== Essensplan: Gerichte und was es an welchem Tag gibt =====
+// Gespeichert als Einträge "dish:<id>" und "meal:<Datum>" in ST.sightNote (freie Notizen-Ablage, die auch ältere
+// App-Stände unverändert abgleichen). Jedes Gericht und jeder Tag ist damit auf dem Server ein eigener Eintrag.
+// Gericht: { id, n: Name, g: Gruppe, z: Zutaten (eine je Zeile), a: Zubereitung }; Tag: { dish: id } oder { t: "freier Text" }
+const FOOD_GROUPS = ["Abendessen", "Schnell und mittags", "Frühstück", "Besonderes", "Ideen"];
+let foodF = "all";
+const isFoodKey = k => /^(dish|meal):/.test(k);
+function foodInit() {
+  if (!DEMO || ST.foodSeed || typeof MEALS === "undefined") return;
+  MEALS.forEach(x => { ST.sightNote["dish:" + x.id] = Object.assign({}, x); }); ST.foodSeed = true; save();
+}
+function dishes() {
+  foodInit();
+  return Object.entries(ST.sightNote).filter(([k, v]) => k.startsWith("dish:") && v && v.n).map(([k, v]) => Object.assign({}, v, { id: k.slice(5) })).sort((a, b) => a.n.localeCompare(b.n, "de"));
+}
+const dishById = id => { const v = ST.sightNote["dish:" + id]; return v && v.n ? Object.assign({}, v, { id }) : null; };
+const mealOf = d => { const m = ST.sightNote["meal:" + d]; if (!m) return null; if (m.dish) { const x = dishById(m.dish); return x ? { n: x.n, dish: x.id } : null; } return m.t ? { n: m.t } : null; };
+const mealDays = id => DAYS.map((D, i) => ({ D, i })).filter(x => { const m = mealOf(x.D.d); return m && m.dish === id; });
+function setMeal(d, m) { if (m) ST.sightNote["meal:" + d] = m; else delete ST.sightNote["meal:" + d]; save(); }
+const foodStats = () => ({ n: DAYS.length, p: DAYS.filter(D => mealOf(D.d)).length, g: dishes().length });
+const dishSub = x => { const L = mealDays(x.id); return [L.length ? "geplant: " + L.map(y => dShort(y.D.d)).join(", ") : "", (x.z || "").split("\n").map(s => s.trim()).filter(Boolean).slice(0, 3).join(", ")].filter(Boolean).join(" · "); };
+
+function todayMeal(i) {
+  if (!dishes().length && !mealOf(DAYS[i].d)) return "";
+  const m = mealOf(DAYS[i].d);
+  return `<div class="sec">Heute kochen</div><div class="list">${row({ ic: "pot", icc: m ? "y" : "", t: m ? esc(m.n) : "Noch nichts geplant", s: m ? (m.dish ? "Zutaten und Zubereitung" : "Eigener Eintrag") : "Gericht aussuchen", attr: m && m.dish ? `data-dish="${esc(m.dish)}"` : `data-meal="${i}"` })}</div>`;
+}
+
+function renderFood() {
+  const S = foodStats(), A = dishes(), groups = [...new Set([...FOOD_GROUPS, ...A.map(x => x.g || "Ideen")])];
+  let L = A; if (foodF === "open") L = L.filter(x => !mealDays(x.id).length); if (foodF === "plan") L = L.filter(x => mealDays(x.id).length);
+  let h = `<button class="btn" id="fdBack" style="margin:4px 0 8px">‹ Mehr</button>
+  <div class="card hero"><div class="k">Essensplan</div><h2>${S.p} von ${S.n} Tagen geplant</h2><div class="bar"><i style="width:${S.n ? Math.round(S.p / S.n * 100) : 0}%"></i></div></div>
+  <button class="btn p" id="fdNew" style="width:100%;margin-bottom:4px">${icon("plus")} Eigenes Rezept oder Idee</button>
+  <div class="sec">Was gibt es wann?</div><div class="list">${DAYS.map((D, i) => { const m = mealOf(D.d); return row({ ic: "pot", icc: m ? "y" : "", t: m ? esc(m.n) : `<span class="note">Noch offen</span>`, s: esc(`${fmtDate(D.d)}${D.d === todayIso() ? " · heute" : ""} · ${D.seaMid ? "auf See" : shortName(i)}`), attr: `data-meal="${i}"` }); }).join("")}</div>
+  <div class="sec">Gerichte und Ideen</div><div class="fchips">${[["all", "Alle"], ["open", "Noch nicht geplant"], ["plan", "Geplant"]].map(([k, t]) => `<button data-ff="${k}" class="${foodF === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  groups.forEach(g => { const I = L.filter(x => (x.g || "Ideen") === g); if (I.length) h += `<div class="phase">${esc(g)}</div><div class="list">${I.map(x => row({ ic: "pot", icc: mealDays(x.id).length ? "y" : "", t: esc(x.n), s: esc(dishSub(x)), attr: `data-dish="${esc(x.id)}"` })).join("")}</div>`; });
+  if (!L.length) h += `<p class="note">${A.length ? "Nichts in dieser Ansicht." : "Noch keine Gerichte. Legt oben euer erstes an."}</p>`;
+  if (srvOn()) h += `<p class="note">Der Essensplan wird mit eurer gemeinsamen Reise abgeglichen.</p>`;
+  $("#v-food").innerHTML = h;
+  $("#fdBack").onclick = () => render("more");
+  $("#fdNew").onclick = () => dishForm(null);
+  $$("[data-ff]").forEach(b => b.onclick = () => { foodF = b.dataset.ff; renderFood(); });
+}
+
+function dishSheet(id) {
+  const x = dishById(id); if (!x) { toast("Dieses Gericht gibt es nicht mehr."); return; }
+  const lines = s => String(s || "").split("\n").map(t => t.trim()).filter(Boolean), Z = lines(x.z), Q = lines(x.a), P = mealDays(id);
+  openSheet(x.n, `<div class="card">${P.length ? `<div class="chips" style="margin-bottom:10px">${P.map(y => `<span class="chip c-fix">${esc(fmtDate(y.D.d))}</span>`).join("")}</div>` : ""}
+   ${Z.length ? `<h4 style="margin:0 0 6px">Zutaten</h4><ul style="margin:0 0 14px;padding-left:20px">${Z.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+   ${Q.length ? `<h4 style="margin:0 0 6px">Zubereitung</h4><ol style="margin:0;padding-left:20px">${Q.map(t => `<li style="margin-bottom:6px">${esc(t)}</li>`).join("")}</ol>` : ""}
+   ${!Z.length && !Q.length ? `<p class="note" style="margin:0">Noch ohne Rezept – über „Bearbeiten“ ergänzen.</p>` : ""}</div>
+   <div class="card"><label class="k" for="fdDay" style="display:block;margin-bottom:4px">Für einen Tag einplanen</label><select id="fdDay"><option value="">Tag wählen …</option>${DAYS.map((D, i) => { const m = mealOf(D.d); return `<option value="${esc(D.d)}">${esc(fmtDate(D.d))} · ${esc(D.seaMid ? "auf See" : shortName(i))}${m ? ` (${esc(m.n)})` : ""}</option>`; }).join("")}</select>
+   <div class="btns"><button class="btn w" id="fdEdit">${icon("edit")} Bearbeiten</button></div></div>`, () => {
+    $("#fdDay").onchange = e => { const d = e.target.value; if (!d) return; setMeal(d, { dish: id }); closeSheet(); render(); toast(`${x.n}: ${fmtDate(d)}`); };
+    $("#fdEdit").onclick = () => dishForm(id);
+  });
+}
+
+function mealSheet(i) {
+  const D = DAYS[i]; if (!D) return;
+  const m = mealOf(D.d), A = dishes(), groups = [...new Set([...FOOD_GROUPS, ...A.map(x => x.g || "Ideen")])];
+  openSheet(`Essen · ${fmtDate(D.d)}`, `<div class="card">${m ? `<p style="margin:0 0 10px"><b>${esc(m.n)}</b></p>` : ""}<label class="k" for="mlT" style="display:block;margin-bottom:4px">Etwas anderes eintragen</label><input type="text" id="mlT" maxlength="120" placeholder="z. B. Reste oder Essen auf der Fähre" value="${esc(m && !m.dish ? m.n : "")}">
+   <div class="btns"><button class="btn p w" id="fSave">Speichern</button>${m ? `<button class="btn w" id="mlDel">Tag leeren</button>` : ""}</div>${m && m.dish ? `<div class="btns"><button class="btn w" data-dish="${esc(m.dish)}">Rezept ansehen</button></div>` : ""}</div>
+   ${groups.map(g => { const I = A.filter(x => (x.g || "Ideen") === g); return I.length ? `<div class="phase">${esc(g)}</div><div class="list">${I.map(x => row({ ic: m && m.dish === x.id ? "check" : "pot", icc: m && m.dish === x.id ? "y" : "", t: esc(x.n), s: esc(dishSub(x)), attr: `data-setdish="${esc(x.id)}"` })).join("")}</div>` : ""; }).join("")}`, () => {
+    const done = (v, t) => { setMeal(D.d, v); closeSheet(); render(); toast(t); };
+    $("#fSave").onclick = () => { const t = $("#mlT").value.trim(); if (t) done({ t }, "Eingetragen."); else if (m && !m.dish) done(null, "Tag geleert."); else toast("Erst etwas eintragen oder unten ein Gericht antippen."); };
+    const x = $("#mlDel"); if (x) x.onclick = () => done(null, "Tag geleert.");
+    $$("[data-setdish]").forEach(b => b.onclick = () => { const y = dishById(b.dataset.setdish); if (y) done({ dish: y.id }, `${fmtDate(D.d)}: ${y.n}`); });
+  });
+}
+
+function dishForm(id) {
+  const x = (id && dishById(id)) || { n: "", g: "Ideen", z: "", a: "" }, groups = [...new Set([...FOOD_GROUPS, x.g || "Ideen"])];
+  openSheet(id ? "Gericht bearbeiten" : "Eigenes Rezept oder Idee", `<div class="card"><label class="k" for="dfN">Name</label><input type="text" id="dfN" maxlength="120" value="${esc(x.n)}" placeholder="Der Name reicht für eine Idee">
+   <label class="k" for="dfG" style="display:block;margin-top:10px">Gruppe</label><select id="dfG">${groups.map(g => `<option ${g === (x.g || "Ideen") ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
+   <label class="k" for="dfZ" style="display:block;margin-top:10px">Zutaten, eine je Zeile</label><textarea id="dfZ" rows="6">${esc(x.z || "")}</textarea>
+   <label class="k" for="dfA" style="display:block;margin-top:10px">Zubereitung, ein Schritt je Zeile</label><textarea id="dfA" rows="6">${esc(x.a || "")}</textarea>
+   <div class="btns"><button class="btn p w" id="fSave">Speichern</button>${id ? `<button class="btn w" id="dfDel">Löschen</button>` : ""}</div></div>`, () => {
+    $("#fSave").onclick = () => {
+      const n = $("#dfN").value.trim(); if (!n) { toast("Bitte einen Namen eintragen."); $("#dfN").focus(); return; }
+      const k = id || "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      ST.sightNote["dish:" + k] = { id: k, n, g: $("#dfG").value, z: $("#dfZ").value.trim(), a: $("#dfA").value.trim() };
+      save(); closeSheet(); render(); toast("Gespeichert.");
+    };
+    const b = $("#dfDel"); if (b) b.onclick = () => {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Wirklich löschen?"; return; }
+      Object.keys(ST.sightNote).forEach(k => { if (k.startsWith("meal:") && ST.sightNote[k] && ST.sightNote[k].dish === id) delete ST.sightNote[k]; });
+      delete ST.sightNote["dish:" + id]; save(); closeSheet(); render(); toast("Gelöscht.");
+    };
+  });
+}
 const DEMO = !!window.ETAPPE_DEMO;
 // ===== Reise-Server, Teil 1: Reisedaten vom Server über die eingebauten legen (vor allem anderen) =====
 // SRV.base = letzter Stand der Reisedaten, SRV.shadow = zuletzt abgeglichener Planungsstand
@@ -869,6 +969,7 @@ const IC = {
   cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  pot: '<path d="M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M9 7V4M15 7V4"/>',
   check: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>'
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -1011,6 +1112,8 @@ addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 document.addEventListener("click", e => {
   const m = e.target.closest("[data-more]"); if (m) { const p = m.previousElementSibling; p.classList.toggle("open"); m.textContent = p.classList.contains("open") ? "weniger" : "… mehr"; return; }
   const sp = e.target.closest("[data-spot]"); if (sp) { spotSheet(sp.dataset.spot, sp.dataset.ctx, sp.dataset.al != null ? +sp.dataset.al : null); return; }
+  const di = e.target.closest("[data-dish]"); if (di) { dishSheet(di.dataset.dish); return; }
+  const ml = e.target.closest("[data-meal]"); if (ml) { mealSheet(+ml.dataset.meal); return; }
   const dy = e.target.closest("[data-day]"); if (dy) { daySheet(+dy.dataset.day); return; }
   const si = e.target.closest("[data-sight]"); if (si) { sightSheet(si.dataset.sight); return; }
 });
@@ -1148,6 +1251,7 @@ function renderToday() {
      <div class="btns"><button class="btn w" data-spot="${esc(s ? s.id : "")}" data-al="${toAl}">${icon("info")} Platz, Fotos, Satellit</button></div></div>
      <button class="btn p" id="goSos" style="width:100%;margin-bottom:4px">${icon("sos")} Ziel heute nicht erreichbar?</button>`;
   }
+  h += todayMeal(i);
   h += `<div class="sec">Reiseführer${P.spot && D.to && P.spot.id !== D.to ? ` · ursprüngliche Etappe nach ${esc(SHORT[D.to] || nm(D.to))}` : ""}</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
   const sg = sightsBetween(fromAl, toAl);
   if (sg.length) h += `<div class="sec">Unterwegs ansehen</div><div class="list">${sg.map(a => row({ ic: "star", icc: ST.must[a.id] ? "y" : "", t: esc(a.n), s: esc([a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, ST.must[a.id] ? "Muss-Stopp" : ""].filter(Boolean).join(" · ")), attr: `data-sight="${a.id}"` })).join("")}</div>`;
@@ -1659,12 +1763,12 @@ function ownForm() {
 // ===== Mehr =====
 function renderMore() {
   const S = ST.settings, geoN = Object.keys(ST.geo).length, legs = ROUTE_C.legs.filter(l => !l.sea).length;
-  const PS = packStats();
-  $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
+  const PS = packStats(), FS = foodStats();
+  $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}${row({ ic: "pot", t: "Essensplan", s: `${FS.p} von ${FS.n} Tagen geplant · ${FS.g} Gerichte und Ideen`, attr: 'id="mFood"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
   <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
   <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: DEMO ? "Regeln und Tipps" : "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
   <div class="sec">Daten</div><div class="list">${DEMO ? "" : row({ ic: "lock", icc: srvOn() ? "y" : "", t: "Gemeinsame Reise", s: srvOn() ? (SRV.err ? "Problem beim Abgleich" : "Verbunden · " + srvTime(SRV.lastOk)) : "Mit zweitem Handy und Claude verbinden", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
-  if (!DEMO) $("#mSync").onclick = srvSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  if (!DEMO) $("#mSync").onclick = srvSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack"); $("#mFood").onclick = () => render("food");
   $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
   $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
   $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
@@ -1672,7 +1776,7 @@ function renderMore() {
   $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen als Text sichern.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
     $("#cp").onclick = async () => { const t = JSON.stringify({ fixed: ST.fixed, must: ST.must, active: ST.active, own: ST.own, settings: ST.settings, trip: ST.trip, ferry: ST.ferry, fixpts: ST.fixpts, ownSights: ST.ownSights, sightNote: ST.sightNote, dayCfg: ST.dayCfg, pack: ST.pack }); $("#ioBox").value = t; try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch (e) { $("#ioBox").select(); toast("Text markiert – bitte kopieren."); } };
     $("#ip").onclick = () => { try { Object.assign(ST, JSON.parse($("#ioBox").value)); save(); load(); rebuild(); closeSheet(); render(); toast("Eingespielt."); } catch (e) { toast("Erst Sicherung ins Feld einfügen."); } };
-    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, osmDone: ST.osmDone, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
+    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, osmDone: ST.osmDone, geo: ST.geo, pack: ST.pack, photos: ST.photos, foodSeed: ST.foodSeed, sightNote: Object.fromEntries(Object.entries(ST.sightNote).filter(([k]) => isFoodKey(k))) }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
   });
 }
 // Eine Anfrage mit Zeitlimit; wirft bei Störung, damit das Laden weitergeht statt zu hängen
@@ -1984,12 +2088,12 @@ addEventListener("pageshow", adopt);
 function render(v) {
   freshDay();
   if (v) { ST.view = v; save(); window.scrollTo(0, 0); }
-  v = ST.view || "today"; if (!["today", "route", "map", "sos", "spots", "more", "pack"].includes(v)) v = "today";
+  v = ST.view || "today"; if (!["today", "route", "map", "sos", "spots", "more", "pack", "food"].includes(v)) v = "today";
   renderHead();
   $$("main .view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
-  const tv = v === "pack" ? "more" : v;
+  const tv = v === "pack" || v === "food" ? "more" : v;
   $$("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.v === tv); b.setAttribute("aria-current", b.dataset.v === tv ? "page" : "false"); });
-  ({ today: renderToday, route: renderRoute, map: renderMap, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack })[v]();
+  ({ today: renderToday, route: renderRoute, map: renderMap, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack, food: renderFood })[v]();
   thumbs($("#v-" + v));
 }
 addEventListener("resize", () => { if (ST.view === "map") renderMap(); });

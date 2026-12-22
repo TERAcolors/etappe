@@ -106,3 +106,10 @@ const PACK_SEED = [
   ["Technik und Apps", "Offline-Karten laden"],
   ["Dokumente", "Fahrzeugschein und Grüne Versicherungskarte"]
 ];
+
+// Gerichte für den Essensplan: g = Gruppe, z = Zutaten und a = Zubereitung (je eine Zeile pro Eintrag)
+const MEALS = [
+  { id: "onepot", n: "One-Pot-Pasta mit Tomate und Feta", g: "Abendessen", z: "250 g Pasta\n1 Dose Tomaten\n1 Zwiebel\n1 Feta", a: "Alles außer dem Feta in den Topf geben und knapp mit Wasser bedecken.\nUnter Rühren kochen, bis die Pasta gar ist.\nFeta darüberbröseln." },
+  { id: "ruehrei", n: "Rührei mit Toast", g: "Schnell und mittags", z: "5 Eier\n4 Scheiben Toast\nButter", a: "Toast in der Pfanne rösten.\nEier verquirlen und in Butter stocken lassen." },
+  { id: "pancakes", n: "Pancakes", g: "Frühstück", z: "200 g Mehl\n2 TL Backpulver\n250 ml Milch\n2 Eier", a: "Zutaten glatt rühren.\nKleine Fladen von beiden Seiten goldbraun backen." }
+];

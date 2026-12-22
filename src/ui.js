@@ -194,6 +194,7 @@ const IC = {
   cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  pot: '<path d="M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M9 7V4M15 7V4"/>',
   check: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>'
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -336,6 +337,8 @@ addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 document.addEventListener("click", e => {
   const m = e.target.closest("[data-more]"); if (m) { const p = m.previousElementSibling; p.classList.toggle("open"); m.textContent = p.classList.contains("open") ? "weniger" : "… mehr"; return; }
   const sp = e.target.closest("[data-spot]"); if (sp) { spotSheet(sp.dataset.spot, sp.dataset.ctx, sp.dataset.al != null ? +sp.dataset.al : null); return; }
+  const di = e.target.closest("[data-dish]"); if (di) { dishSheet(di.dataset.dish); return; }
+  const ml = e.target.closest("[data-meal]"); if (ml) { mealSheet(+ml.dataset.meal); return; }
   const dy = e.target.closest("[data-day]"); if (dy) { daySheet(+dy.dataset.day); return; }
   const si = e.target.closest("[data-sight]"); if (si) { sightSheet(si.dataset.sight); return; }
 });
@@ -473,6 +476,7 @@ function renderToday() {
      <div class="btns"><button class="btn w" data-spot="${esc(s ? s.id : "")}" data-al="${toAl}">${icon("info")} Platz, Fotos, Satellit</button></div></div>
      <button class="btn p" id="goSos" style="width:100%;margin-bottom:4px">${icon("sos")} Ziel heute nicht erreichbar?</button>`;
   }
+  h += todayMeal(i);
   h += `<div class="sec">Reiseführer${P.spot && D.to && P.spot.id !== D.to ? ` · ursprüngliche Etappe nach ${esc(SHORT[D.to] || nm(D.to))}` : ""}</div><div class="card">${G.sec.map((x, k) => `<h4 style="font-size:16px;margin:${k ? 16 : 0}px 0 4px">${esc(x.h)}</h4>${clampP(x.t)}`).join("")}${D.txt || D.note ? `<h4 style="font-size:16px;margin:16px 0 4px">Hinweise für den Tag</h4>${clampP([D.note, D.txt].filter(Boolean).join(" "))}` : ""}</div>`;
   const sg = sightsBetween(fromAl, toAl);
   if (sg.length) h += `<div class="sec">Unterwegs ansehen</div><div class="list">${sg.map(a => row({ ic: "star", icc: ST.must[a.id] ? "y" : "", t: esc(a.n), s: esc([a.det > 2 ? `+${Math.round(a.det)} km Umweg` : "am Weg", `ca. ${a.hrs} h`, ST.must[a.id] ? "Muss-Stopp" : ""].filter(Boolean).join(" · ")), attr: `data-sight="${a.id}"` })).join("")}</div>`;
@@ -984,12 +988,12 @@ function ownForm() {
 // ===== Mehr =====
 function renderMore() {
   const S = ST.settings, geoN = Object.keys(ST.geo).length, legs = ROUTE_C.legs.filter(l => !l.sea).length;
-  const PS = packStats();
-  $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
+  const PS = packStats(), FS = foodStats();
+  $("#v-more").innerHTML = `<div class="sec">Vorbereitung</div><div class="list">${row({ ic: "check", icc: "y", t: "Packliste und To-dos", s: `${PS.d} von ${PS.n} erledigt${PS.b ? " · " + PS.b + " noch besorgen" : ""}`, attr: 'id="mPack"' })}${row({ ic: "pot", t: "Essensplan", s: `${FS.p} von ${FS.n} Tagen geplant · ${FS.g} Gerichte und Ideen`, attr: 'id="mFood"' })}</div><div class="sec">Planung</div><div class="list">${row({ ic: "gear", t: "Start, Ziel und Tageslimits", s: `frei ${S.freeKm} km · Arbeitstag ${S.workKm} km · ${S.speed} km/h`, attr: 'id="mSet"' })}</div>
   <div class="sec">Offline</div><div class="list">${row({ ic: "dl", icc: "n", t: "Offline-Daten laden", s: `${Math.min(geoN, legs)}/${legs} Etappen · ${ST.osm.length} OSM-Einträge`, attr: 'id="mDl"' })}${row({ ic: "info", t: "App installieren", s: "Auf den Startbildschirm, GPS und offline", attr: 'id="mInst"' })}</div>
   <div class="sec">Wissen</div><div class="list">${row({ ic: "route", icc: "n", t: "Fahren in den Ländern", s: "Maut, Brücken, Winterreifen, Licht, Promille, Tempo", attr: 'id="mCty"' })}${row({ ic: "drop", t: "Ver- und Entsorgung im Winter", s: DEMO ? "Regeln und Tipps" : "Regeln in Schweden und Finnland, Frost-Tipps", attr: 'id="mSvc"' })}</div>
   <div class="sec">Daten</div><div class="list">${DEMO ? "" : row({ ic: "lock", icc: srvOn() ? "y" : "", t: "Gemeinsame Reise", s: srvOn() ? (SRV.err ? "Problem beim Abgleich" : "Verbunden · " + srvTime(SRV.lastOk)) : "Mit zweitem Handy und Claude verbinden", attr: 'id="mSync"' })}${row({ ic: "more", t: "Sicherung und Zurücksetzen", attr: 'id="mBak"' })}</div>`;
-  if (!DEMO) $("#mSync").onclick = srvSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack");
+  if (!DEMO) $("#mSync").onclick = srvSheet; $("#mSet").onclick = tripSheet; $("#mPack").onclick = () => render("pack"); $("#mFood").onclick = () => render("food");
   $("#mDl").onclick = () => openSheet("Offline-Daten", `<div class="card"><p style="margin-top:0">Einmal im WLAN vor der Abfahrt laden:</p><p><b>Straßenverlauf</b> – genauere km und GPS-Zuordnung.</p><p><b>OpenStreetMap</b> – Camping-, Stellplätze, Entsorgungsstationen und Wasserstellen ±15 km um die Route.</p><p><b>Fotos</b> – je bis zu 3 freie Bilder von Wikimedia Commons für alle Plätze und Ausflugsziele.</p><p class="note">Alle Texte, Plätze und Navi-Ziele sind ohnehin offline gespeichert. Satellitenbilder, weitere Fotos und Websites brauchen Internet.</p><div class="btns"><button class="btn n w" id="dl">${icon("dl")} Jetzt laden</button></div><div id="dlLog" class="small" style="margin-top:10px"></div></div>`, () => { $("#dl").onclick = download; });
   $("#mInst").onclick = () => openSheet("App installieren", `<div class="card"><p style="margin-top:0">1. Auf dem Handy in Chrome öffnen: <b>teracolors.github.io/etappe</b></p><p>2. Menü (⋮) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.</p><p>3. Einmal im WLAN unter „Mehr“ die Offline-Daten laden.</p><p class="note">Neue Versionen kommen automatisch, sobald das Handy online ist. GPS und Offline-Betrieb funktionieren nur in der installierten App, nicht in der Vorschau in Claude.</p></div>`);
   $("#mCty").onclick = () => openSheet("Fahren in den Ländern", COUNTRY.map(C => `<div class="card"><h4 style="margin:0 0 8px">${esc(C.c)}</h4>${C.items.map(([h, t], k) => `<p style="margin:${k ? 10 : 0}px 0 0"><b>${esc(h)}:</b> ${esc(t)}</p>`).join("")}</div>`).join("") + `<div class="card small">${srcLinks(COUNTRY_SRC)}<p class="note" style="margin:0">Stand Dezember 2026. Preise je einfache Fahrt.</p></div>`);
@@ -997,7 +1001,7 @@ function renderMore() {
   $("#mBak").onclick = () => openSheet("Sicherung", `<div class="card"><p class="note" style="margin-top:0">Umplanungen, Fixpunkte, eigene Plätze, Muss-Stopps und Notizen als Text sichern.</p><div class="btns"><button class="btn w" id="cp">Kopieren</button><button class="btn w" id="ip">Einfügen</button></div><textarea id="ioBox" rows="4" style="margin-top:10px" aria-label="Sicherungsdaten"></textarea><div class="btns"><button class="btn w" id="rs">Alles zurücksetzen</button></div></div>`, () => {
     $("#cp").onclick = async () => { const t = JSON.stringify({ fixed: ST.fixed, must: ST.must, active: ST.active, own: ST.own, settings: ST.settings, trip: ST.trip, ferry: ST.ferry, fixpts: ST.fixpts, ownSights: ST.ownSights, sightNote: ST.sightNote, dayCfg: ST.dayCfg, pack: ST.pack }); $("#ioBox").value = t; try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch (e) { $("#ioBox").select(); toast("Text markiert – bitte kopieren."); } };
     $("#ip").onclick = () => { try { Object.assign(ST, JSON.parse($("#ioBox").value)); save(); load(); rebuild(); closeSheet(); render(); toast("Eingespielt."); } catch (e) { toast("Erst Sicherung ins Feld einfügen."); } };
-    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, osmDone: ST.osmDone, geo: ST.geo, pack: ST.pack, photos: ST.photos }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
+    $("#rs").onclick = e => { const b = e.currentTarget; if (b.dataset.sure) { const keep = { osm: ST.osm, osmDone: ST.osmDone, geo: ST.geo, pack: ST.pack, photos: ST.photos, foodSeed: ST.foodSeed, sightNote: Object.fromEntries(Object.entries(ST.sightNote).filter(([k]) => isFoodKey(k))) }; ST = Object.assign(structuredClone(DEF), keep); save(); rebuild(); closeSheet(); render("today"); toast("Zurückgesetzt."); } else { b.dataset.sure = 1; b.textContent = "Wirklich zurücksetzen?"; } };
   });
 }
 // Eine Anfrage mit Zeitlimit; wirft bei Störung, damit das Laden weitergeht statt zu hängen
@@ -1309,12 +1313,12 @@ addEventListener("pageshow", adopt);
 function render(v) {
   freshDay();
   if (v) { ST.view = v; save(); window.scrollTo(0, 0); }
-  v = ST.view || "today"; if (!["today", "route", "map", "sos", "spots", "more", "pack"].includes(v)) v = "today";
+  v = ST.view || "today"; if (!["today", "route", "map", "sos", "spots", "more", "pack", "food"].includes(v)) v = "today";
   renderHead();
   $$("main .view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
-  const tv = v === "pack" ? "more" : v;
+  const tv = v === "pack" || v === "food" ? "more" : v;
   $$("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.v === tv); b.setAttribute("aria-current", b.dataset.v === tv ? "page" : "false"); });
-  ({ today: renderToday, route: renderRoute, map: renderMap, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack })[v]();
+  ({ today: renderToday, route: renderRoute, map: renderMap, sos: renderSos, spots: renderSpots, more: renderMore, pack: renderPack, food: renderFood })[v]();
   thumbs($("#v-" + v));
 }
 addEventListener("resize", () => { if (ST.view === "map") renderMap(); });

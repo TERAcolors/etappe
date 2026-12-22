@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Meal plan: dishes with ingredients and steps, your own recipes and ideas, one meal per day, and “cook today” on the Today screen
 - Schematic overview map: country outlines, major cities, the route with all stops, progress and position. Works fully offline (outlines from Natural Earth, public domain)
 
 ### Changed

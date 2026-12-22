@@ -58,6 +58,7 @@ etappe is in an early, actively developed stage and is already being used to pla
 - Handle ferries as fixed points in the plan
 - Re-plan the remaining stages when one doesn't work out, keeping fixed points such as ferries and reservations
 - Work fully offline as an installable PWA
+- Meal plan: collect recipes and ideas, and pick what to cook on which day
 - Back up and restore trip data
 - Optionally share a trip between several phones through your own small server (Supabase, `server/schema.sql`) – and let an assistant such as Claude edit it with you
 - **Demo mode** with a sample trip, so anyone can try the app without an account or password

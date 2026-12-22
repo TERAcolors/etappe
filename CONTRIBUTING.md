@@ -17,6 +17,7 @@ Thanks for wanting to help! etappe is built by and for people who travel by road
 | `index.html`, `sw.js`, `manifest.webmanifest` | The built app, served via GitHub Pages |
 | `src/core.js` | Planning logic: route, projection, emergency search, re-planning (no DOM) |
 | `src/ui.js` | User interface |
+| `src/food.js` | Meal plan and recipes |
 | `src/template.html` | HTML and CSS template |
 | `src/build.py` | Assembles `src/` into the built app |
 | `src/demo/data.js` | Sample trip for the demo mode, and reference for the data format |

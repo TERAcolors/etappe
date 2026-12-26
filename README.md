@@ -73,35 +73,14 @@ In the long run, etappe should become what OpenStreetMap is for maps: a shared, 
 
 ## Roadmap
 
-### Phase 1 – Any trip, any route (next)
+1. **Any trip, anywhere in Europe** – enter start, destination, stops and fixed dates; etappe splits the route into stages
+2. **Places across Europe** – overnight spots, water and disposal points from open data, including good places for tents and motorcycles
+3. **"I'm running late"** – re-plan with one tap, with weather along the route and rain radar
+4. **Accounts and an AI assistant** – trips on several devices, research and re-planning on demand
 
-- Free choice of start, destination and waypoints, so any road trip can be planned – not just a predefined route
-- Vehicle profiles: camper van, motorhome, motorcycle (with dimensions and preferences)
-- Travel-style settings: daily distance or driving time, rest days, preferred types of overnight stay
-- Import and export of routes (GPX) for use with navigation apps and devices
-- English and German interface; groundwork for further languages
+etappe is not a navigation app and does not plan curvy roads: bring your own route as GPX, and etappe takes care of the stages, the nights and the re-planning.
 
-### Phase 2 – Better data, better plans
-
-- Integration of open data sources for campsites, stopovers, water and dump stations, fuel and EV charging (OpenStreetMap first)
-- Sightseeing suggestions along the route with optional detours and time estimates
-- Offline map tiles and offline data packages per region or country
-- Smarter re-planning: weather, opening seasons, ferry timetables and road restrictions (height, weight, winter closures)
-- Notes, photos and a simple travel log per stage
-
-### Phase 3 – Travel together
-
-- Shared trips: travel companions see the same plan on their own phones
-- End-to-end encrypted sync between devices, without a central account requirement where possible
-- Self-hostable sync server for people who want full control
-- Community contributions: report a closed site, confirm a water point, suggest a sight
-
-### Phase 4 – Beyond the first trips
-
-- Coverage beyond Europe
-- Motorcycle-specific features: curvy-road preference, pass roads, gear and weather planning
-- Plugin/data-source interface so others can add regional sources, booking links or vehicle types
-- Accessibility review and performance tuning for older phones and slow devices
+The details, and what we deliberately leave out, are in the [roadmap](ROADMAP.md).
 
 ## Project structure
 

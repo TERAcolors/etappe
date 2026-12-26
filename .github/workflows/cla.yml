@@ -1,0 +1,23 @@
+name: CLA
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  cla:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that the CLA box is ticked
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s\n' "$BODY" | grep -qiE '^[[:space:]]*[-*] \[x\] I have read and agree to the \[?Contributor License Agreement'; then
+            echo "CLA accepted."
+          else
+            echo "::error::Please tick the CLA box in the pull request description (see CLA.md)."
+            exit 1
+          fi

@@ -51,6 +51,9 @@ Without a password the build contains only the demo trip from `src/demo/data.js`
 3. Add or update tests in `test/` when you change `src/core.js`.
 4. Run `npm test` before you push.
 5. Describe what the change does on the road, not only in code.
+6. Commit only your changes in `src/` and `test/`, not the generated `index.html` and `sw.js`.
+7. Say so if you used AI tools, and review the result yourself.
+8. Accept the [CLA](CLA.md) by ticking the box in the description.
 
 ### Guidelines
 
@@ -59,9 +62,16 @@ Without a password the build contains only the demo trip from `src/demo/data.js`
 - **No personal data.** Never commit home addresses, real travel dates, passwords or keys – not in code, tests, issues or screenshots.
 - **Plain JavaScript.** The app has no framework and no runtime dependencies; please keep it that way unless there's a strong reason.
 
-## Licence
+## Licence and contributor agreement
 
-By contributing, you agree that your contributions are licensed under the [AGPL-3.0](LICENSE), the same licence as the project.
+etappe is licensed under the [AGPL-3.0](LICENSE), and your contribution is published under it too.
+
+Before a pull request can be merged, we also ask you to accept the [Contributor License Agreement](CLA.md) by ticking the box in the pull request description. In short:
+
+- You keep the copyright to your work.
+- Your contribution stays available under an open source licence.
+- TERAcolors may also use it under other licences.
+- TERAcolors may offer paid services based on etappe, such as a hosted version. Contributions are voluntary and unpaid.
 
 ## Code of Conduct
 

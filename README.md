@@ -75,7 +75,7 @@ In the long run, etappe should become what OpenStreetMap is for maps: a shared, 
 
 1. **Any trip, anywhere in Europe** – enter start, destination, stops and fixed dates; etappe splits the route into stages
 2. **Places across Europe** – overnight spots, water and disposal points from open data, including good places for tents and motorcycles
-3. **"I'm running late"** – re-plan with one tap, with weather along the route and rain radar
+3. **Weather along the route** – the forecast for where you will be and when, plus rain radar on the map
 4. **Accounts and an AI assistant** – trips on several devices, research and re-planning on demand
 
 etappe is not a navigation app and does not plan curvy roads: bring your own route as GPX, and etappe takes care of the stages, the nights and the re-planning.

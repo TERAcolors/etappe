@@ -8,7 +8,7 @@ Plenty of apps plan a trip at the desk. etappe is meant to be the companion **wh
 
 You pack up late at the campsite. You wait two hours for a rain shower to pass. By late afternoon it is clear that you won't reach tonight's place. Finding a new one now, and working out what that means for the rest of the trip, is tedious and slow, and worst of all on a motorcycle, in the rain, wearing gloves.
 
-etappe should answer this with one tap: where you can realistically sleep tonight, and how the remaining days still fit around your ferry and your bookings. Places to sleep are an important part of that, but only a part.
+etappe already answers this today: tell it that you won't reach your place for the night, and it suggests where you can realistically sleep and how the remaining days still fit around your ferry and your bookings. The steps below make this work for any trip and add what is still missing on the road. Places to sleep are an important part of that, but only a part.
 
 **Who it is for:** people travelling Europe by camper van, motorhome or motorcycle. Motorcyclists with a tent get special attention, because good places for them are hard to find.
 
@@ -37,13 +37,12 @@ This comes first because everything else builds on it. The hard part is the stag
 
 Loading the data is the easy part. Keeping it correct is ongoing work, and help is very welcome.
 
-## Step 3: "I'm running late"
+## Step 3: Weather along the route
 
-- One tap to say how far behind you are, with an answer for tonight and for the following days
-- Large controls that work with gloves and in the rain
-- **Weather along the route:** the forecast for each place at the time you will pass it, not just for the destination
-- **Rain radar** as a layer on the overview map
-- Both combined: a hint such as "take your lunch break now, the shower will have passed in an hour"
+Weather matters every day on the road, not only when a plan falls apart, and most of all on a motorcycle.
+
+- The forecast for each part of the route at the time you will pass it, not just for the destination
+- Rain radar as a layer on the overview map, so you can see where the rain is moving
 
 ## Step 4: Accounts and an AI assistant
 

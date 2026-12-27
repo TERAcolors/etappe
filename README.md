@@ -61,6 +61,7 @@ etappe is in an early, actively developed stage and is already being used to pla
 - Meal plan: collect recipes and ideas, and pick what to cook on which day
 - Back up and restore trip data
 - Optionally share a trip between several phones through your own small server (Supabase, `server/schema.sql`) – and let an assistant such as Claude edit it with you
+- Optionally search Google Maps from a shared trip, with your own Google key on that server (`server/functions/places`, secret `GOOGLE_PLACES_KEY`)
 - **Demo mode** with a sample trip, so anyone can try the app without an account or password
 
 The maintainer's own trip is embedded encrypted and opens only with its password. Everyone else gets the demo trip – which also serves as a template for the data format (`src/demo/data.js`).

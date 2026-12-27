@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Meal plan: dishes with ingredients and steps, your own recipes and ideas, one meal per day, and “cook today” on the Today screen
 - Schematic overview map: country outlines, major cities, the route with all stops, progress and position. Works fully offline (outlines from Natural Earth, public domain)
+- Search Google Maps for places around the day's destination (shared trips only): rating, opening hours, phone and website, through your own server (`server/functions/places`). Results are shown as a list and never stored
 - Contributor licence agreement (`CLA.md`) and a detailed roadmap (`ROADMAP.md`)
 
 ### Changed

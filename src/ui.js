@@ -943,11 +943,12 @@ let spotQ = "", spotF = "all";
 function renderSpots() {
   const h = `<div class="search">${icon("search")}<input type="text" id="spQ" placeholder="Ort oder Name suchen" value="${esc(spotQ)}" aria-label="Plätze suchen"></div>
   <div class="fchips">${[["all", "Alle"], ["win", "Winter offen"], ["svc", "Entsorgung"], ["web", "Mit Website"], ["unk", "Unbestätigt"], ["own", "Eigene"], ["osm", "OSM"]].map(([k, t]) => `<button data-sf="${k}" class="${spotF === k ? "on" : ""}">${t}</button>`).join("")}</div>
-  <div class="list">${row({ ic: "plus", icc: "y", t: "Eigenen Platz eintragen", s: "z. B. aus park4night", attr: 'id="addOwn"' })}</div><div class="list" id="spList"></div>`;
+  <div class="list">${row({ ic: "plus", icc: "y", t: "Eigenen Platz eintragen", s: "z. B. aus park4night", attr: 'id="addOwn"' })}${srvOn() ? row({ ic: "search", icc: "n", t: "Bei Google Maps suchen", s: "Bewertungen, Öffnungszeiten, Telefon", attr: 'id="gSearch"' }) : ""}</div><div class="list" id="spList"></div>`;
   $("#v-spots").innerHTML = h;
   $("#spQ").oninput = e => { spotQ = e.target.value; spotList(); };
   $$("[data-sf]").forEach(b => b.onclick = () => { spotF = b.dataset.sf; renderSpots(); });
   $("#addOwn").onclick = ownForm;
+  if ($("#gSearch")) $("#gSearch").onclick = googleSheet;
   spotList();
 }
 function spotList() {
@@ -962,6 +963,37 @@ function spotList() {
   if (q) L = L.filter(s => (s.n + " " + (s.addr || "") + " " + (s.note || "")).toLowerCase().includes(q));
   $("#spList").innerHTML = L.slice(0, 150).map(s => row({ ic: s.t === "svc" ? "drop" : "bed", t: esc(s.n), s: spotSub(s), r: `km ${Math.round(s.al)}`, attr: `data-spot="${esc(s.id)}" data-al="${s.al}"` })).join("") || `<div class="li note">Nichts gefunden.</div>`;
   thumbs($("#spList"));
+}
+// Google-Suche über den eigenen Server (server/functions/places). Treffer nur als Liste, nie auf der Karte und nie gespeichert (Googles Bedingungen).
+function googleSheet() {
+  const P = planDay(curDayIdx()), c = P.spot, near = c ? shortName(curDayIdx()) : "";
+  openSheet("Bei Google Maps suchen", `<div class="search">${icon("search")}<input type="text" id="gQ" enterkeyhint="search" value="Wohnmobilstellplatz" aria-label="Suchbegriff"></div>
+   ${c ? `<p class="note">Sucht rund um das Tagesziel ${esc(near)}. Für eine andere Gegend den Ort dazuschreiben, z. B. „Stellplatz Bergen“.</p>` : ""}
+   <div class="btns"><button class="btn p w" id="gGo">Suchen</button></div><div id="gRes" aria-live="polite"></div>`, () => {
+    let busy = false;
+    const msg = t => { const R = $("#gRes"); if (R) R.innerHTML = `<p class="note">${esc(t)}</p>`; };
+    const go = async () => {
+      const q = $("#gQ").value.trim(); if (busy) return; if (q.length < 2) { msg("Bitte einen Suchbegriff eingeben."); return; }
+      if (!navigator.onLine) { msg("Die Google-Suche braucht Internet."); return; }
+      busy = true; msg("Suche …");
+      try {
+        const r = await fetch(SERVER.url + "/functions/v1/places", { method: "POST", cache: "no-store", headers: { apikey: SERVER.key, "Content-Type": "application/json" }, body: JSON.stringify({ token: SRV.token, q, lat: c ? c.lat : null, lon: c ? c.lon : null }) });
+        if (!r.ok) { msg(r.status === 429 ? "Das Tageslimit für Google-Suchen ist erreicht. Morgen geht es weiter." : r.status === 401 ? "Dieses Handy ist nicht mehr mit der Reise verbunden." : r.status === 503 ? "Die Google-Suche ist auf dem Server noch nicht eingerichtet." : "Google antwortet gerade nicht. Bitte später noch einmal versuchen."); return; }
+        const L = (await r.json()).places || []; if (!$("#gRes")) return;
+        if (!L.length) { msg("Nichts gefunden."); return; }
+        $("#gRes").innerHTML = `<p class="note" translate="no">Google Maps</p>` + L.map(x => googleCard(x, c)).join("");
+      } catch (e) { msg("Keine Verbindung zum Server."); } finally { busy = false; }
+    };
+    $("#gGo").onclick = go; $("#gQ").onkeydown = e => { if (e.key === "Enter") { e.target.blur(); go(); } };
+  });
+}
+function googleCard(x, c) {
+  const web = u => /^https?:\/\//.test(u || "") ? esc(u) : "", g = x.location, d = c && g ? hav([c.lat, c.lon], [g.latitude, g.longitude]) : null, tel = x.internationalPhoneNumber || x.nationalPhoneNumber;
+  const wd = (x.regularOpeningHours || {}).weekdayDescriptions || [], now = (x.currentOpeningHours || {}).openNow, shut = { CLOSED_PERMANENTLY: "Dauerhaft geschlossen", CLOSED_TEMPORARILY: "Vorübergehend geschlossen" }[x.businessStatus];
+  const st = [x.rating ? `★ ${x.rating.toLocaleString("de-DE")} (${(x.userRatingCount || 0).toLocaleString("de-DE")})` : "", shut || (now === true ? "jetzt geöffnet" : now === false ? "jetzt geschlossen" : ""), d == null ? "" : `${d < 10 ? d.toFixed(1).replace(".", ",") : Math.round(d)} km Luftlinie vom Tagesziel`].filter(Boolean);
+  return `<div class="card"><h4 style="margin:0 0 4px">${esc((x.displayName || {}).text || "Ohne Namen")}</h4><p class="note" style="margin:0">${esc((x.primaryTypeDisplayName || {}).text || "")}${x.primaryTypeDisplayName ? " · " : ""}${esc(x.formattedAddress || "")}</p>
+   ${st.length ? `<p style="margin:8px 0 0">${st.map(esc).join(" · ")}</p>` : ""}${wd.length ? `<details style="margin-top:8px"><summary>Öffnungszeiten</summary><p class="note" style="margin:6px 0 0">${wd.map(esc).join("<br>")}</p></details>` : ""}
+   <div class="btns">${web(x.googleMapsUri) ? `<a class="btn w" href="${web(x.googleMapsUri)}" target="_blank" rel="noopener">Google Maps</a>` : ""}${web(x.websiteUri) ? `<a class="btn w" href="${web(x.websiteUri)}" target="_blank" rel="noopener">Website</a>` : ""}${tel ? `<a class="btn w" href="tel:${esc(tel.replace(/[^+\d]/g, ""))}">Anrufen</a>` : ""}</div></div>`;
 }
 function ownForm() {
   openSheet("Eigener Platz", `<div class="card"><label class="k" for="oN">Name</label><input type="text" id="oN"><label class="k" for="oNote">Notiz</label><input type="text" id="oNote">
